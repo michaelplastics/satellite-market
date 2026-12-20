@@ -37,7 +37,9 @@ const unit=(lat,lon)=>[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),M
 function dest(lat,lon,brg,ang){const la=Math.asin(Math.sin(lat)*Math.cos(ang)+Math.cos(lat)*Math.sin(ang)*Math.cos(brg));
  return[la,lon+Math.atan2(Math.sin(brg)*Math.sin(ang)*Math.cos(lat),Math.cos(ang)-Math.sin(lat)*Math.sin(la))]}
 // Space-industry hubs: name, lat, lon, standard UTC offset (h)
-const HUBS=[["Los Angeles",34.05,-118.24,-8],["Seattle",47.61,-122.33,-8],["Denver",39.74,-104.99,-7],["Washington",38.9,-77.04,-5],["São Paulo",-23.55,-46.63,-3],["London",51.51,-0.13,0],["Toulouse",43.6,1.44,1],["Munich",48.14,11.58,1],["Lagos",6.52,3.38,1],["Nairobi",-1.29,36.82,3],["Dubai",25.2,55.27,4],["Bengaluru",12.97,77.59,5.5],["Beijing",39.9,116.4,8],["Shanghai",31.23,121.47,8],["Singapore",1.35,103.82,8],["Seoul",37.57,126.98,9],["Tokyo",35.68,139.69,9],["Sydney",-33.87,151.21,10]];
+// Space-industry hubs: name, lat, lon, standard UTC offset (h), home market, regional market
+const HUBS=[["Los Angeles",34.05,-118.24,-8,"usa","namerica"],["Seattle",47.61,-122.33,-8,"usa","namerica"],["Denver",39.74,-104.99,-7,"usa","namerica"],["Washington",38.9,-77.04,-5,"usa","namerica"],["São Paulo",-23.55,-46.63,-3,"brazil","samerica"],["London",51.51,-0.13,0,"uk","europe"],["Toulouse",43.6,1.44,1,"france","europe"],["Munich",48.14,11.58,1,"germany","europe"],["Lagos",6.52,3.38,1,"nigeria","africa"],["Nairobi",-1.29,36.82,3,"kenya","africa"],["Dubai",25.2,55.27,4,"gulf","mideast"],["Bengaluru",12.97,77.59,5.5,"india","sasia"],["Beijing",39.9,116.4,8,"china","easia"],["Shanghai",31.23,121.47,8,"china","easia"],["Singapore",1.35,103.82,8,"sea","sea"],["Seoul",37.57,126.98,9,"korea","easia"],["Tokyo",35.68,139.69,9,"japan","easia"],["Sydney",-33.87,151.21,10,"australia","oceania"]];
+let MARKETS=[];const setMarkets=m=>{MARKETS=m};
 const SYL=["ka","vel","tor","mir","sa","den","lo","ri","zan","bel","or","nis","tal","vex","pra","qu","ny","ash","em","dra","sol","ky","ren","ith"],SUF=["Orbital","Space","Systems","Sat","Aerospace","Networks","Link","Geo"];
 const SHELLS=[340,525,540,550,560,570,600,1110,1130,1150,1200,1325];
 const MECH={vickrey:"Second-price right-of-way",split:"Split-the-difference",fcfs:"First-come rule (no market)",both:"Both maneuver (no coordination)",none:"Nobody maneuvers"};
@@ -66,6 +68,7 @@ function makeSat(W,co,R,el,age){
  s.dry=m;s.prop=Math.min(mp,m*(Math.exp(left/(s.isp*G0))-1));return s}
 
 function create(c){
+ const MK={};for(const m of(c.markets||MARKETS))MK[m.key]=m;
  const R=rng(c.seed),U=(a,b)=>a+(b-a)*R(),N=()=>{let u=0;while(!u)u=R();return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*R())},pick=a=>a[Math.floor(R()*a.length)];
  c.margin=MARGIN[c.scarcity]??12;
  const W={cfg:c,R,t:0,ms0:c.epochMs,solar:SOLAR[c.solar]??1,cos:[],sats:[],events:[],feed:[],pending:[],
@@ -76,10 +79,11 @@ function create(c){
   let u=R()*hw,h=0;while(u>hubW[h])u-=hubW[h++];const hub=HUBS[h];
   const lat=(hub[1]+N()*2.5)*D2R,lon=(hub[2]+N()*3)*D2R;
   let name;do{name=pick(SYL)+pick(SYL)+(R()<.4?pick(SYL):"");name=name[0].toUpperCase()+name.slice(1)+" "+pick(SUF)}while(used.has(name));used.add(name);
-  const n=Math.max(2,Math.min(Math.round(c.fleet*5*R()**-1.05),Math.round(c.fleet*600)));
-  const satVal=Math.exp(Math.log(n>40?1.2e6:3e6)+N()*0.45),radius=U(450,1100);
-  const pts=[unit(lat,lon)];for(const ring of[0.45,0.9])for(let j=0;j<6;j++){const[a,b]=dest(lat,lon,j*TAU/6+ring,ring*radius/RE);pts.push(unit(a,b))}
-  const co={id:k,name,hub:hub[0],lat,lon,tz:hub[3],hue:(k*137.508)%360,n0:n,satVal,radius,pts,ops:Math.exp(Math.log(4000)+N()*0.5),
+  const n=Math.max(8,Math.min(Math.round(c.fleet*30*R()**-0.8),Math.round(c.fleet*1000)));
+  const satVal=Math.exp(Math.log(n>40?1.2e6:3e6)+N()*0.45);
+  const mk=MK[n>=150||(n>=50&&R()<.35)?hub[5]:hub[4]];
+  const pts=mk.pts.map(([la,lo,tz])=>[...unit(la*D2R,lo*D2R),tz]);
+  const co={id:k,name,hub:hub[0],lat,lon,tz:hub[3],hue:(k*137.508)%360,n0:n,satVal,market:mk.key,mname:mk.name,mlat:mk.lat,mmax:mk.maxLat,pts,ops:Math.exp(Math.log(4000)+N()*0.5),
    rate:2500*n**0.75*Math.exp(N()*0.35),cash:n*satVal*0.25*Math.exp(N()*0.5)+6e6,dv:0,dvSK:0,fuelKg:0,paid:0,recv:0,won:0,yielded:0,stuck:0,retired:0,lost:0,rev:0,cov:0,bhCov:0,bhT:0,slotsWon:0,elec:n>40||R()<.3};
   co.cash0=co.cash;W.cos.push(co)}
  const sunRA=sun(c.epochMs).ra;
@@ -89,8 +93,8 @@ function create(c){
    const alt=pick([500,525,550,575,600])+U(-2,2),a=RE+alt,p=Math.min(3,Math.ceil(n/4));
    for(let j=0;j<p;j++){const ltan=10.5+(p>1?j*3/(p-1):1.5)+U(-.4,.4)-(co.tz-co.lon/D2R/15);plan.push({a,i:ssoInc(a),O:sunRA+(ltan-12)*15*D2R+(R()<.5?Math.PI:0),k:Math.ceil(n/p)})}
   }else{
-   const shells=n>120&&R()<.6?2:1;
-   for(let s=0;s<shells;s++){const alt=pick(SHELLS)+U(-3,3),inc=Math.min(97,Math.max(Math.abs(co.lat/D2R)+U(4,18),30)),m=Math.round(n/shells),P=Math.max(2,Math.round(Math.sqrt(m)*U(.6,1.1))),off=R()*TAU;
+   const shells=n>200||(n>100&&R()<.5)?2:1;
+   for(let s=0;s<shells;s++){const alt=pick(SHELLS)+U(-3,3),inc=s===0?Math.min(75,Math.max(co.mmax+U(0,8),35)):Math.min(70,Math.max(Math.abs(co.mlat)+U(5,15),30)),m=Math.round(n/shells),P=Math.max(2,Math.round(Math.sqrt(m)*U(.6,1.1))),off=R()*TAU;
     for(let j=0;j<P;j++)plan.push({a:RE+alt,i:inc*D2R,O:off+j*TAU/P,k:Math.round(m/P),walker:true,F:Math.floor(R()*P),P,m,j})}
   }
   let made=0;const life=(co.elec?BUS.elec:BUS.chem).life*YEAR;
@@ -130,15 +134,20 @@ function positions(W,dt){const g=gmst(msAt(W,W.t)),P=W.P,su=sun(msAt(W,W.t)).u,e
   if(dt>0){const P_=(s.lit?s.Psol:0)-s.Pbus-(s.thrust?s.Pthr:0);s.soc=Math.max(0,Math.min(1,s.soc+P_*dt/3600/s.batt))}}}
 const localHour=(W,co,t)=>((msAt(W,t)/3600000+co.tz)%24+24)%24;
 const isBH=(W,co,t)=>{const h=localHour(W,co,t);return h>=9&&h<17};
+const bhTz=(W,tz,t)=>{const h=((msAt(W,t)/3600000+tz)%24+24)%24;return h>=9&&h<17};
 function covers(W,s,p){const id=s.id,la=W.lat[id],lo=W.lon[id],c=Math.cos(la);return c*Math.cos(lo)*p[0]+c*Math.sin(lo)*p[1]+Math.sin(la)*p[2]>W.cosL[id]}
 const serving=(W,s)=>s.alive&&!s.deb&&s.out<=W.t&&!(s.burn&&s.F<0.5)&&s.soc>0.08;
 function coverage(W,dt){
  const byCo=W.cos.map(()=>[]);for(const s of W.sats)if(serving(W,s))byCo[s.co].push(s);
  for(const co of W.cos){let hit=0;for(const p of co.pts){for(const s of byCo[co.id])if(covers(W,s,p)){hit++;break}}
-  co.cov=hit/co.pts.length;co.bh=isBH(W,co,W.t);co.nAlive=byCo[co.id].length;
-  if(dt>0){const r=co.rate*co.cov*(co.bh?1:0.1)*dt/3600;co.cash+=r;co.rev+=r;if(co.bh){co.bhCov+=co.cov*dt;co.bhT+=dt}}}}
+  co.cov=hit/co.pts.length;co.nAlive=byCo[co.id].length;}
+ for(const co of W.cos){const N=co.pts.length;let hit=0,bhN=0,bhHit=0;co.ptCov=co.ptCov||[];co.ptBH=co.ptBH||[];
+  for(let k=0;k<N;k++){const p=co.pts[k];let c=false;for(const s of byCo[co.id])if(covers(W,s,p)){c=true;break}const b=bhTz(W,p[3],W.t);co.ptCov[k]=c;co.ptBH[k]=b;if(c)hit++;if(b){bhN++;if(c)bhHit++}}
+  co.cov=hit/N;co.bh=bhN>0;co.bhShare=bhN/N;co.covBHnow=bhN?bhHit/bhN:null;
+  if(dt>0){const r=co.rate*(bhHit+0.1*(hit-bhHit))/N*dt/3600;co.cash+=r;co.rev+=r;co.bhCov+=bhHit*dt;co.bhT+=bhN*dt}}}
+// revenue-weighted share of the market served only by this satellite right now (9-5 points count fully, others 10%)
 function marginal(W,s){const co=W.cos[s.co];let only=0;for(const p of co.pts){if(!covers(W,s,p))continue;let other=false;
- for(const q of W.sats)if(q!==s&&q.co===s.co&&serving(W,q)&&covers(W,q,p)){other=true;break}if(!other)only++}return only/co.pts.length}
+ for(const q of W.sats)if(q!==s&&q.co===s.co&&serving(W,q)&&covers(W,q,p)){other=true;break}if(!other)only+=bhTz(W,p[3],W.t)?1:0.1}return only/co.pts.length}
 
 // ---------- conjunction assessment ----------
 const T12=new Float64Array(12);
@@ -171,7 +180,7 @@ function moveCost(W,s,pl){ // what this operator honestly loses by moving: fuel,
  const Lr=Math.max(s.life-age(W,s),DAY)/DAY,rsk=skRate(W,s),surplus=Fa-rsk*Lr;
  const daily=co.rate*(8+1.6)*Math.max(co.bhT?co.bhCov/co.bhT:co.cov,.05)/Math.max(co.nAlive||1,1);
  const fuel=co.satVal*(Lr*DAY/s.life)*dv/Fa,life=surplus<dv?Math.min(Lr,(dv-Math.max(surplus,0))/Math.max(rsk,1e-3))*daily:0;
- const outage=co.rate*marginal(W,s)*(isBH(W,co,W.t)?1:0.1)*(pl.tb+300)/3600;
+ const outage=co.rate*marginal(W,s)*(pl.tb+300)/3600;
  return{fuel,life,outage,ops:co.ops,total:fuel+life+outage+co.ops,scarce:life>0}}
 function log(W,type,text,extra){W.feed.unshift(Object.assign({t:W.t,type,text},extra||{}));if(W.feed.length>200)W.feed.length=200}
 const fm=x=>!isFinite(x)?"∞":x>=1e6?"$"+(x/1e6).toFixed(2)+"M":x>=1e4?"$"+Math.round(x/1e3)+"k":x>=1e3?"$"+(x/1e3).toFixed(1)+"k":"$"+Math.round(x);
@@ -253,7 +262,7 @@ function slotAuction(W){ // the registry licenses new conflict-protected traject
   s.i=sso?ssoInc(s.a):(30+R()*60)*D2R;s.O0=sso?sunRA+(R()*24-12)*15*D2R:R()*TAU;rates(s);
   const val=W.cos.map(()=>0),bh=W.cos.map(()=>0);
   for(let t=0;t<DAY;t+=240){const tt=W.t+t;pv(s,tt,buf,0);const r=Math.hypot(buf[0],buf[1],buf[2]),la=Math.asin(buf[2]/r),lo=Math.atan2(buf[1],buf[0])-gmst(msAt(W,tt)),cl=Math.cos(Math.acos(RE/r*Math.cos(el))-el),c=Math.cos(la);
-   for(const co of W.cos){if(!isBH(W,co,tt))continue;bh[co.id]++;let h=0;for(const p of co.pts)if(c*Math.cos(lo)*p[0]+c*Math.sin(lo)*p[1]+Math.sin(la)*p[2]>cl)h++;val[co.id]+=h/co.pts.length}}
+   for(const co of W.cos)for(const p of co.pts){if(!bhTz(W,p[3],tt))continue;bh[co.id]++;if(c*Math.cos(lo)*p[0]+c*Math.sin(lo)*p[1]+Math.sin(la)*p[2]>cl)val[co.id]++}}
   const bids=W.cos.map(co=>{const q=bh[co.id]?val[co.id]/bh[co.id]:0,gain=q*(1-co.bhCov/Math.max(co.bhT,1))*co.rate*LIFE_H/3*0.35,v=gain-co.satVal;return{co,v,bid:Math.max(0,Math.min(v,co.cash-co.satVal))}}).filter(b=>b.bid>0).sort((x,y)=>y.bid-x.bid);
   const label=`${alt} km ${sso?"sun-synchronous":(s.i/D2R).toFixed(0)+"° inclined"}`;
   if(!bids.length){log(W,"slot",`No bids for the ${label} trajectory licence.`);continue}
@@ -265,6 +274,6 @@ function step(W,dt){W.t+=dt;runBurns(W,dt);positions(W,dt);
  screen(W,dt);settle(W);
  if(W.t-W.lastCov>=60){coverage(W,W.t-W.lastCov);W.lastCov=W.t}
  if(W.t>=W.nextSlot){W.nextSlot+=W.cfg.slotEveryH*3600;slotAuction(W)}}
-return{create,step,gmst,sun,dvLeft,usable,deorbitDv,skRate,isBH,localHour,msAt,MECH,RE,D2R,YEAR,dest,fm,age,breakupRandom,pv,setRV,closest,pcOf}
+return{setMarkets,create,step,bhTz,gmst,sun,dvLeft,usable,deorbitDv,skRate,isBH,localHour,msAt,MECH,RE,D2R,YEAR,dest,fm,age,breakupRandom,pv,setRV,closest,pcOf}
 })();
 if(typeof module!=="undefined")module.exports=Sim;
