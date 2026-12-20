@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Port and canal slot market</title>
+<meta name="claude:search" content="An interactive simulation of ships competing for transit slots at a canal and berth windows at a port. Pick a scenario such as a drought-hit canal, choose carbon price and market rules, and compare first-come queues, a virtual queue, booking plus auctions, and tradeable slots where whoever yields gets paid. Shows cost per ship as stacked bars, ships waiting at anchor over time, and costs by ship type.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0d0d);--ink:light-dark(#111111,#eeeeee);--mute:light-dark(#5e5e5e,#a3a3a3);--line:light-dark(#e3e3e3,#2b2b2b);
+ --field:light-dark(#b8f5d0,#0d0d0d);--fieldInk:light-dark(#0b2e1c,#b8f5d0);
+ --s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00b894,#00a888);--s4:light-dark(#f2a600,#d28e05);
+ --s5:light-dark(#ee7fac,#e24d8b);--s6:light-dark(#008a17,#0aac23);--s7:light-dark(#6a4ce2,#9887ef);--s8:light-dark(#ec4647,#eb6263)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);font-weight:700}h2{font-size:clamp(22px,2.6vw,30px);font-weight:700;margin-bottom:8px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{background:var(--field);color:var(--fieldInk);padding:36px 0 28px;border-bottom:1px solid var(--line)}
+header p{max-width:70ch;margin:12px 0 0}
+.figs{display:flex;flex-wrap:wrap;gap:12px 40px;margin-top:22px}
+.figs div{font-size:14px}.figs b{display:block;font:700 clamp(28px,3.4vw,40px)/1.1 'Space Grotesk',sans-serif}
+.controls{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:end;padding:18px 0;border-bottom:1px solid var(--line)}
+label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px}
+select,input,button{font:16px Inter,sans-serif;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+input[type=number]{width:90px}
+button{background:var(--ink);color:var(--bg);border:0;font-weight:600;padding:0 22px;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
+#status{font-size:14px;color:var(--mute);min-height:22px;padding-top:8px}
+section{padding:28px 0;border-bottom:1px solid var(--line)}
+.lede{color:var(--mute);max-width:70ch;margin:0 0 16px}
+.rows{display:grid;gap:12px}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 6em;gap:12px;align-items:center}
+.row .nm{font-size:14px}.row .tot{font:700 18px 'Space Grotesk',sans-serif;text-align:right}
+.bar{display:flex;height:30px;gap:2px}
+.bar span{height:100%;border-radius:0}.bar span:first-child{border-radius:4px 0 0 4px}.bar span:last-child{border-radius:0 4px 4px 0}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin-top:14px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:6px;display:none;z-index:9;max-width:260px}
+svg{width:100%;display:block;overflow:visible}
+svg text{fill:var(--mute);font:12px Inter,sans-serif}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:28px}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+th{font-weight:600;color:var(--mute)}
+.scroll{overflow-x:auto}
+.note{font-size:13px;color:var(--mute)}
+ul.find{padding-left:20px;max-width:80ch}ul.find li{margin:6px 0}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) 5em}.row .nm{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1 id="headline">Tradeable slots cut the cost of a drought-hit canal by about a third</h1>
+<p>Ships sail thousands of miles to a bottleneck that can serve only so many a day. This simulation compares four ways of deciding who goes when, with fuel burn from ship physics, weather on every voyage and, for the canal, a lake water balance that sets daily capacity.</p>
+<div class="figs" id="figs"></div>
+</div></header>
+<main class="wrap">
+<div class="controls">
+ <label>Scenario<select id="preset"></select></label>
+ <label>Carbon price, $/t CO₂<input id="carbon" type="number" min="0" step="10" value="0"></label>
+ <label>Capacity forecast<select id="forecast"><option value="persist">Today's level persists</option><option value="perfect">Perfect (knows the drought path)</option></select></label>
+ <label>Slot rights<select id="rights"><option value="position">Place in line (follows capacity)</option><option value="date">Fixed date (bumped if cut)</option></select></label>
+ <label>Trade friction<select id="margin"><option value="0.02">None (truthful)</option><option value="0.25">Buyer needs +25%</option><option value="1">Buyer needs 2×</option></select></label>
+ <label>Seed<input id="seed" type="number" min="1" value="1"></label>
+ <button id="go">Run</button>
+</div>
+<div id="status" role="status"></div>
+
+<section>
+<h2>Cost per ship, all in</h2>
+<p class="lede">Time is each ship's own value of an hour (charter, cargo, schedule) times its delay against sailing flat out. Payments between ships and to the canal are transfers, so they are left out of the total and shown by ship type below.</p>
+<div class="rows" id="bars"></div>
+<div class="key" id="barkey"></div>
+</section>
+
+<section class="two">
+<div><h2>Ships waiting at anchor</h2><p class="lede">Each line is one rule. Ships that know their slot early slow down instead of queueing; under tradeable slots, ships paid to give up their place wait here.</p><svg id="anch" height="260"></svg></div>
+<div><h2 id="capTitle">Daily capacity</h2><p class="lede" id="capLede">Slots per day the bottleneck can serve.</p><svg id="cap" height="260"></svg></div>
+</section>
+
+<section>
+<h2>Who pays, who gets paid</h2>
+<p class="lede">Net cost per ship by type: time, fuel, diversion, minus payments received (or plus payments made). Under tradeable slots, cheap-to-delay ships are paid to wait.</p>
+<div class="scroll"><table id="types"></table></div>
+</section>
+
+<section>
+<h2>What the full runs found</h2>
+<ul class="find">
+<li><b>Normal times: knowing your slot early is worth more than pricing it.</b> Telling ships their window at departure (so they slow down) saved 7% at the canal and 21% at the port; letting them trade added 4% and 3% more.</li>
+<li><b>Scarcity flips it.</b> In an El Niño dry season the virtual queue saved 12%, but tradeable slots saved 31%, mostly by letting high-value ships buy the early slots and paying low-value ships to wait instead of turning away (diversions fell from 16% to 8%).</li>
+<li><b>Forecasts and markets substitute.</b> A perfect forecast of the drought path cut costs 8% under the queue and 14% under booking plus auction, but did nothing for the market, which reprices as news arrives.</li>
+<li><b>Rights that follow capacity help only when they can be traded:</b> 4% better than fixed-date rights in the market, slightly worse in a plain queue.</li>
+<li><b>The market needs low friction.</b> If buyers must value time 25% more than sellers before a swap happens, most of the gain survives; at 2× it falls back near the queue.</li>
+<li><b>Caveat:</b> in the drought, paid bulk carriers waited 5 weeks on average and some were still waiting at the end. Rights probably need an expiry or a cap.</li>
+</ul>
+<p class="note">8 seeds per setting, 120 measured days. Numbers are illustrative: ship values, distances and the lake model are calibrated to public figures (36 to 38 transits a day, about 47 hours average wait in 2026), not fitted to vessel data.</p>
+</section>
+</main>
+<div class="tip" id="tip"></div>
+<script id="engine-src" type="text/plain">/*ENGINE*/</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const MECH=[['fcfs','First come, first served','--s5'],['queue','Virtual queue, no money','--s6'],['book','Booking + daily auction','--s7'],['market','Tradeable slots, pay who yields','--s8']];
+const PARTS=[['time','Time','--s1'],['fuel','Fuel','--s2'],['divert','Turned away','--s3'],['carbon','Carbon','--s4']];
+const PRESETS={canal:'Panama Canal, normal year',drought:'Panama Canal, El Niño dry season',port:'Container port, congested'};
+$('preset').innerHTML=Object.entries(PRESETS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('preset').value='drought';
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const money=x=>'$'+(Math.abs(x)>=1e6?(x/1e6).toFixed(2)+'M':Math.round(x/1000)+'k');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tip=$('tip');
+function showTip(e,html){tip.innerHTML=html;tip.style.display='block';tip.style.left=Math.min(innerWidth-270,e.clientX+12)+'px';tip.style.top=(e.clientY+14)+'px'}
+const hideTip=()=>tip.style.display='none';
+const worker=new Worker(URL.createObjectURL(new Blob([$('engine-src').textContent+`
+onmessage=e=>{const o=e.data;for(const m of o.mechs){const r=Ports.run(Object.assign({},o.opt,{mech:m}));postMessage({m,r})}postMessage({done:true})}`],{type:'text/javascript'})));
+let res={};
+function run(){
+ const opt={preset:$('preset').value,carbonPrice:+$('carbon').value||0,forecast:$('forecast').value,rights:$('rights').value,tradeMargin:+$('margin').value,seed:+$('seed').value||1};
+ res={};$('go').disabled=true;$('status').textContent='Running 1 of 4: '+MECH[0][1]+'…';
+ worker.onmessage=e=>{if(e.data.done){$('go').disabled=false;$('status').textContent='Done. '+(res.market?res.market.ships:0)+' ships per rule over 120 days.';draw();return}
+  res[e.data.m]=e.data.r;const i=Object.keys(res).length;if(i<4)$('status').textContent=`Running ${i+1} of 4: ${MECH[i][1]}…`;draw()};
+ worker.postMessage({opt,mechs:MECH.map(m=>m[0])});
+}
+function draw(){
+ const have=MECH.filter(m=>res[m[0]]);if(!have.length)return;
+ const max=Math.max(...have.map(m=>res[m[0]].costPerShip.total));
+ $('bars').innerHTML=have.map(([k,n])=>{const c=res[k].costPerShip;return`<div class="row"><div class="nm">${n}</div><div class="bar" data-k="${k}">${PARTS.filter(p=>c[p[0]]>0).map(p=>`<span data-p="${p[0]}" style="width:${100*c[p[0]]/max}%;background:var(${p[2]})"></span>`).join('')}</div><div class="tot">${money(c.total)}</div></div>`}).join('');
+ $('barkey').innerHTML=PARTS.map(p=>`<span><i style="background:var(${p[2]})"></i>${p[1]}</span>`).join('');
+ $('bars').querySelectorAll('.bar span').forEach(s=>{s.onmousemove=e=>{const k=s.parentNode.dataset.k,p=s.dataset.p,r=res[k];showTip(e,`${esc(MECH.find(m=>m[0]===k)[1])}<br>${PARTS.find(x=>x[0]===p)[1]}: ${money(r.costPerShip[p])} per ship`)};s.onmouseleave=hideTip});
+ const f=res.fcfs,m=res.market,q=res.queue;
+ if(f&&m){const cut=1-m.costPerShip.total/f.costPerShip.total;
+  $('figs').innerHTML=[[Math.round(100*cut)+'%','lower cost per ship, tradeable slots vs first come'],
+   [q?Math.round(100*(1-q.costPerShip.total/f.costPerShip.total))+'%':'…','lower with the virtual queue alone'],
+   [Math.round(100*f.diverted/f.ships)+'% → '+Math.round(100*m.diverted/m.ships)+'%','ships turned away'],
+   [Math.round(100*(1-m.co2T/f.co2T))+'%','less CO₂ per ship']].map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join('');
+  $('headline').textContent=cut>0.2?`Tradeable slots cut the cost of this bottleneck by ${Math.round(100*cut)}%`:`Here, knowing your slot early matters more than trading it`}
+ lines($('anch'),have.map(([k,n,c])=>({n,c,ys:res[k].series.map(d=>d.anchor)})),'ships');
+ const s0=res[have[0][0]];const lake=s0.level&&$('preset').value!=='port';
+ $('capTitle').textContent=lake?'Lake level and daily transits':'Daily berth windows';
+ $('capLede').textContent=lake?'Gatun Lake level (feet) sets how many transits a day the canal can afford.':'Windows per day; disruptions cut it for days at a time.';
+ lines($('cap'),[{n:'Slots per day',c:'--s1',ys:s0.series.map(d=>d.cap)}].concat(lake?[{n:'Lake level, ft',c:'--s2',ys:s0.series.map(d=>d.level),own:true}]:[]),'');
+ const types=Object.keys(s0.byType);
+ $('types').innerHTML=`<tr><th>Ship type</th>${have.map(m=>`<th>${m[1]}</th>`).join('')}</tr>`+types.map(t=>`<tr><td>${esc(s0.byType[t].label)}</td>${have.map(([k])=>{const b=res[k].byType[t];return`<td>${money(b.netCostPerShip)}<br><span class="note">${Math.round(b.meanDelayH)} h late${Math.abs(b.cashPerShip)>500?', '+(b.cashPerShip>0?'paid ':'pays ')+money(Math.abs(b.cashPerShip)):''}</span></td>`}).join('')}</tr>`).join('');
+}
+function lines(svg,ser,unit){
+ const W=svg.clientWidth||600,H=260,L=44,R=120,T=10,B=26,n=ser[0].ys.length;
+ const main=ser.filter(s=>!s.own),own=ser.filter(s=>s.own);
+ const ymax=Math.max(1,...main.flatMap(s=>s.ys))*1.08,x=i=>L+(W-L-R)*i/(n-1),y=v=>T+(H-T-B)*(1-v/ymax);
+ let g='';for(let k=0;k<=4;k++){const v=ymax*k/4;g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${Math.round(v)}</text>`}
+ for(let d=0;d<n;d+=30)g+=`<text x="${x(d)}" y="${H-6}" text-anchor="middle">day ${d}</text>`;
+ const ends=[];
+ for(const s of main){g+=`<path d="${s.ys.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1)).join('')}" fill="none" stroke="var(${s.c})" stroke-width="2"/>`;ends.push({y:y(s.ys[n-1]),n:s.n,c:s.c})}
+ for(const s of own){const lo=Math.min(...s.ys)-0.5,hi=Math.max(...s.ys)+0.5,yy=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+  g+=`<path d="${s.ys.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+','+yy(v).toFixed(1)).join('')}" fill="none" stroke="var(${s.c})" stroke-width="2" stroke-dasharray="5 4"/>`;
+  ends.push({y:yy(s.ys[n-1]),n:`Lake ${s.ys[0].toFixed(0)} → ${s.ys[n-1].toFixed(0)} ft`,c:s.c})}
+ ends.sort((a,b)=>a.y-b.y);for(let i=1;i<ends.length;i++)ends[i].y=Math.max(ends[i].y,ends[i-1].y+15);
+ for(const e of ends)g+=`<circle cx="${W-R+2}" cy="${e.y}" r="4" fill="var(${e.c})"/><text x="${W-R+10}" y="${e.y+4}" style="fill:var(--ink)">${esc(e.n.split(',')[0])}</text>`;
+ g+=`<line id="xh" y1="${T}" y2="${H-B}" stroke="var(--mute)" visibility="hidden"/><rect x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}" fill="transparent"/>`;
+ svg.innerHTML=g;svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ const rect=svg.lastChild,xh=svg.querySelector('#xh');
+ rect.onmousemove=e=>{const b=svg.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round((e.clientX-b.left-L)/(W-L-R)*(n-1))));xh.setAttribute('x1',x(i));xh.setAttribute('x2',x(i));xh.setAttribute('visibility','visible');
+  showTip(e,`Day ${i}<br>`+ser.map(s=>`${esc(s.n)}: ${s.own?s.ys[i].toFixed(1):Math.round(s.ys[i])} ${s.own?'':unit}`).join('<br>'))};
+ rect.onmouseleave=()=>{hideTip();xh.setAttribute('visibility','hidden')};
+}
+const ro=new ResizeObserver(()=>draw());ro.observe($('anch'));
+$('go').addEventListener('click',run);
+run();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

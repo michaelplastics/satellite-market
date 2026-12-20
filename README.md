@@ -62,3 +62,20 @@ After editing anything in `src/`, run `python3 tools/build.py`.
 ## Simplifications
 
 Mean-element propagation (no SGP4, lunisolar or radiation pressure), circular-orbit drag, tangential burns only, no debris below 10 cm, weekends treated as workdays.
+
+## Port and canal slot market (`ports/`)
+
+**Page:** `ports/index.html` (built from `ports/page.html` + `ports/engine.js` by `python3 tools/build.py`).
+
+The same "who moves, and who pays" question applied to ships. One bottleneck (Panama Canal lock transits, or a congested container terminal's berth windows) serves ships sailing in from 1,200 to 7,000 nm away. Four rules decide who goes when:
+
+| rule | what it is |
+|---|---|
+| `fcfs` | first come, first served at the anchorage; ships race at service speed |
+| `queue` | virtual queue (San Pedro Bay style): a window is assigned at departure, ships slow down to arrive just in time, no money |
+| `book` | Panama-style: 75% of windows bookable in advance, the rest auctioned daily (first price) to ships waiting at anchor; proceeds to the canal |
+| `market` | tradeable windows: ships swap places and the one moving up pays the one moving back (tail-to-head sequential bidding, split-the-difference price); a ship that leaves sells its window |
+
+Physics and economics in the engine: fuel per hour ~ (speed / service speed)³, AR(1) weather on each ship's progress, a Gatun Lake water balance (seasonal and El Niño inflow, ~0.2 Mm³ per transit) mapped to 22 to 36 transits a day, port disruptions and "terminal not ready" slips, ship values of time by class (lognormal), urgency shocks, and a diversion option (Cape Horn / Suez, or another port) that ships reconsider daily.
+
+`node ports/tools/experiments.js 8 > ports/results.json` reruns every comparison in the write-up (about 7 minutes).
