@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Satellite coverage market</title>
+<meta name="claude:search" content="An interactive orbital simulation where randomly generated satellite companies around the world compete for working-hours coverage of their home regions. Satellites follow J2-perturbed Keplerian orbits with drag; predicted close approaches are settled in a right-of-way auction and new trajectory licences are sold in sealed-bid auctions. A dark world map shows ground tracks, the day-night line, footprints and live market events, with controls to compare market rules.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1017;--pan:#111a24;--pan2:#16212d;--ink:#e8edf2;--mut:#97a7b8;--line:#243344;--acc:#ff5a3c;--ok:#7fd1ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}
+.wrap{max-width:1400px;margin:0 auto}
+h1{font-size:clamp(30px,4.2vw,46px);line-height:1.05;margin:0 0 8px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:22px;margin:0 0 12px;line-height:1.2}
+h3{font-size:16px;margin:18px 0 6px}
+p{margin:0 0 10px;max-width:72ch}
+.lede{color:var(--mut);max-width:80ch}
+.num,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
+@media(max-width:980px){.top{grid-template-columns:minmax(0,1fr)}}
+#mapbox{position:relative;background:#0e2233;border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+#map{display:block;width:100%;aspect-ratio:2/1;cursor:crosshair;touch-action:manipulation}
+#clock{position:absolute;left:12px;top:10px;font:500 14px "IBM Plex Mono",monospace;background:rgba(8,13,20,.75);padding:4px 9px;border-radius:6px}
+#tip{position:absolute;pointer-events:none;background:rgba(8,13,20,.92);border:1px solid var(--line);padding:6px 9px;border-radius:6px;font-size:13px;display:none;max-width:260px}
+.panel{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--pan2);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px}
+button{cursor:pointer;font-weight:600}
+button.pri{background:var(--acc);border-color:var(--acc);color:#1a0904}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ok);outline-offset:2px}
+label{display:grid;gap:3px;font-size:13px;color:var(--mut);margin-top:10px}
+label select,label input{width:100%}
+input[type=range]{padding:0;accent-color:var(--acc)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:16px}
+.stats div{background:var(--pan);padding:10px 12px}
+.stats b{display:block;font:500 22px/1.2 "IBM Plex Mono",monospace}
+.stats span{font-size:13px;color:var(--mut)}
+.stats .hot b{color:var(--acc)}
+.cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;margin-top:16px}
+@media(max-width:980px){.cols{grid-template-columns:minmax(0,1fr)}}
+#feed{list-style:none;margin:0;padding:0;max-height:520px;overflow:auto}
+#feed li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px}
+#feed time{color:var(--mut);font:13px "IBM Plex Mono",monospace;padding-top:1px}
+.tag{font-size:12px;font-weight:600;padding:1px 6px;border-radius:4px;margin-right:6px;background:#2a3746}
+.tag.t-row{background:var(--acc);color:#1a0904}.tag.t-slot{background:#ffd166;color:#241a00}.tag.t-collision{background:#fff;color:#000}.tag.t-stuck{background:#ff8e78;color:#200}.tag.t-retire{background:#5d6b7a}
+.scroll{overflow-x:auto;max-height:520px;overflow-y:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{position:sticky;top:0;background:var(--pan);text-align:left;font-weight:600;color:var(--mut);font-size:13px;cursor:pointer;white-space:nowrap}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line)}
+td.n{text-align:right;font-family:"IBM Plex Mono",monospace;font-size:13px;white-space:nowrap}
+tr.sel td{background:#1d2a38}
+tbody tr{cursor:pointer}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:0}
+.on{color:#ffd166}
+.pos{color:#8fe3a4}.neg{color:#ff8e78}
+.bars{display:grid;gap:14px;margin-top:8px}
+.bar{display:grid;grid-template-columns:200px minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr)}}
+.bar i{display:block;height:20px;background:var(--acc);border-radius:3px;min-width:2px}
+.bar .lab{display:flex;gap:8px;align-items:center}
+.bar .lab span{font:13px "IBM Plex Mono",monospace;color:var(--mut);white-space:nowrap}
+.metric{margin-top:16px}
+.metric h3{margin:0 0 4px}
+#prog{height:6px;background:var(--pan2);border-radius:3px;overflow:hidden;margin-top:10px}
+#prog i{display:block;height:100%;width:0;background:var(--acc)}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.notes div p{font-size:15px;color:#c9d4df}
+.small{font-size:13px;color:var(--mut)}
+code{font-family:"IBM Plex Mono",monospace;font-size:14px;overflow-wrap:anywhere}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.notes{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band" style="padding-bottom:12px"><div class="wrap">
+<h1>Orbital right-of-way market</h1>
+<p class="lede">Randomly generated satellite companies chase 9-to-5 coverage over their home regions. Each satellite carries a finite lifetime fuel budget, so every dodge competes with staying in orbit. Predicted close approaches are settled by a right-of-way auction, and the registry sells protected trajectories by sealed bid.</p>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+<div class="top">
+ <div>
+  <div id="mapbox"><canvas id="map" aria-label="World map of satellites, company regions and conjunctions"></canvas><div id="clock">—</div><div id="tip"></div></div>
+  <p class="small" style="margin-top:6px">Dots are satellites in their owner's colour, shaded discs are company service regions (bright while it is 9 to 5 there), the dark wash is night and grey specks are debris. Red rings mark conjunctions being auctioned; a small red circle means a satellite is thrusting. Click a region or satellite to follow that company.</p>
+  <div class="stats" id="stats"></div>
+ </div>
+ <aside class="panel" aria-label="Controls">
+  <div class="row"><button id="play" class="pri" style="flex:1">Pause</button>
+   <select id="speed" aria-label="Simulation speed"><option value="60">60×</option><option value="300">300×</option><option value="900" selected>900×</option><option value="3600">3600×</option></select></div>
+  <label for="mech">Conflict rule
+   <select id="mech"><option value="vickrey">Second-price right-of-way</option><option value="split">Split-the-difference</option><option value="fcfs">First-come rule (no market)</option><option value="both">Both maneuver (no coordination)</option><option value="none">Nobody maneuvers</option></select></label>
+  <div class="two">
+   <label for="pcThr">Maneuver if Pc ≥<select id="pcThr"><option value="1e-4">1 in 10,000</option><option value="1e-5" selected>1 in 100,000</option><option value="1e-6">1 in 1,000,000</option></select></label>
+   <label for="track">Orbit knowledge<select id="track"><option value="radar" selected>Public radar catalogue</option><option value="gps">Shared GPS ephemerides</option></select></label>
+   <label for="lookMin">Warning time<select id="lookMin"><option value="90">90 minutes</option><option value="360" selected>6 hours</option><option value="1440">24 hours</option></select></label>
+   <label for="solar">Solar activity<select id="solar"><option value="low">Low (solar minimum)</option><option value="moderate" selected>Moderate</option><option value="high">High (solar maximum)</option></select></label>
+  </div>
+  <h3>World</h3>
+  <div class="two">
+   <label for="seed">Seed<input id="seed" type="number" value="42" inputmode="numeric"></label>
+   <label for="nCo">Companies<select id="nCo"><option>20</option><option>40</option><option selected>60</option><option>90</option></select></label>
+   <label for="fleet">Fleet scale<select id="fleet"><option value="0.6">Small</option><option value="1" selected>Today</option><option value="1.6">Crowded</option><option value="2.4">Mega</option></select></label>
+   <label for="minEl">Min elevation (°)<select id="minEl"><option>10</option><option selected>25</option><option>40</option></select></label>
+   <label for="scarcity" style="grid-column:1/-1">Lifetime fuel allowance for dodging<select id="scarcity"><option value="tight">Tight: 3 m/s per satellite</option><option value="normal" selected>Normal: 12 m/s per satellite</option><option value="generous">Generous: 40 m/s per satellite</option></select></label>
+  </div>
+  <div class="row" style="margin-top:12px"><button id="regen" style="flex:1">New world</button><button id="rand" style="flex:1">Random seed</button></div>
+  <button id="boom" style="margin-top:8px;width:100%">Break up a satellite (debris strike)</button>
+  <div id="selcard" style="margin-top:14px"></div>
+ </aside>
+</div>
+
+
+<div class="cols">
+ <section class="panel"><h2>Market feed</h2><ul id="feed"></ul></section>
+ <section class="panel"><h2>Companies</h2><div class="scroll"><table class="stack" id="tab"><thead><tr>
+  <th data-k="name">Company</th><th data-k="hub">Hub</th><th data-k="sats">Sats</th><th data-k="lt">Local time</th><th data-k="bh">9–5 coverage</th><th data-k="cash">Cash</th><th data-k="net">Net from market</th><th data-k="dv">Avoidance Δv</th><th data-k="short">Short of fuel</th></tr></thead><tbody></tbody></table></div>
+  <p class="small" style="margin-top:8px">All companies, hubs aside, are randomly generated; names are invented.</p></section>
+</div>
+
+<section class="panel" style="margin-top:16px">
+ <h2>Which rule is fairest? Run the same world under each one</h2>
+ <p>This replays the current seed and settings for one simulated day under every conflict rule, in the background, so the live view keeps running.</p>
+ <div class="row"><button id="cmp" class="pri">Compare rules over 24 hours</button><span id="cmpmsg" class="small"></span></div>
+ <div id="prog"><i></i></div>
+ <div id="cmpout"></div>
+</section>
+
+<section class="band" style="padding-inline:0"><h2>How the model works</h2>
+<div class="notes">
+ <div><h3>Orbits</h3><p>Each satellite flies a Keplerian orbit with secular J2 drift of the node, perigee and mean anomaly (μ = 398,600.4418 km³/s², Rₑ = 6,378.137 km, J2 = 1.0826×10⁻³). Every burn and breakup is applied to the exact position and velocity, then converted back to orbital elements, so burns change eccentricity and phasing the way real impulses do.</p></div>
+ <div><h3>Drag and solar activity</h3><p>Below 900 km an exponential atmosphere (Vallado's table) decays the orbit at a rate set by each satellite's ballistic coefficient, scaled about 0.35× at solar minimum and 2.8× at solar maximum. Operators reboost when 1.5 km low, which is the steady drain on every low satellite's tank.</p></div>
+ <div><h3>Lifetime fuel budget</h3><p>Each tank is sized at launch for its design life: reboosts at moderate solar activity, a fixed dodging allowance (3, 12 or 40 m/s), and a disposal burn that lowers perigee to 250 km. Satellites start at random ages, and their past reboosts ran 0.7 to 1.6 times the plan, so some are already short. The disposal reserve can never be spent on dodging. When fuel above it runs out, the operator deorbits the satellite years early.</p></div>
+ <div><h3>Fuel's shadow price</h3><p>A company's bid to stay put is what moving would really cost it: the share of the satellite's remaining value that the burn uses up, plus, if the tank can no longer cover the rest of the mission's reboosts, the revenue of the days of life the burn takes away. So near-empty satellites bid high and fuel-rich ones get paid to move. A satellite with nothing above its reserve, or that cannot finish a burn in time, cannot move at all.</p></div>
+ <div><h3>Power and thrust</h3><p>Large fleets use Hall thrusters (40 mN, 650 W, Isp 1,500 s); small fleets use 1 N chemical thrusters (Isp 220 s). A cylindrical Earth shadow puts satellites in eclipse, batteries charge from the solar arrays, and electric thrusters only fire with enough charge. A 0.1 m/s electric dodge takes about 15 minutes of thrusting, during which the payload is off. Earlier warning gives more time to thrust but more orbit uncertainty.</p></div>
+ <div><h3>Collision probability</h3><p>All satellites are propagated to the warning horizon every 20 s and sorted into a spatial grid. For pairs within 5 km, each object gets a radial, along-track and cross-track uncertainty that grows with warning time, worse for the public radar catalogue than for shared GPS ephemerides. The probability comes from the combined covariance projected onto the encounter plane with a 20 m hard-body radius. The planner then simulates candidate burns to find the smallest one that drives it ten times below the threshold.</p></div>
+ <div><h3>Collisions and debris</h3><p>When a close approach arrives, the outcome is drawn with its actual probability. A collision, or the debris-strike button, applies the NASA standard breakup model (fragments ≥ 10 cm: N = 0.1 M^0.75 Lc^−1.71) with fragment speeds around 80 m/s. Fragments can't maneuver, so the satellite always has to dodge, and debris decays fast because of its high area-to-mass ratio.</p></div>
+ <div><h3>Coverage and revenue</h3><p>A satellite covers a ground point above the minimum elevation angle, so the footprint's Earth central angle is λ = arccos(Rₑ/r · cos ε) − ε. Each company samples 13 points over its region and earns in proportion to covered points: full rate 9 to 5 local time and 10% otherwise. Satellites that are thrusting, slewing or out of battery earn nothing.</p></div>
+ <div><h3>The market</h3><p>The higher bidder keeps its track and pays the mover its ask (second price) or halfway between the bids (split the difference). Licensed trajectories always keep their track. Every 6 hours the registry sells three new licensed trajectories by sealed second-price bid, valued at the business-hours coverage each would add.</p></div>
+</div>
+<p class="small" style="margin-top:14px">Simplifications: mean-element propagation (no SGP4, lunisolar or radiation pressure), circular-orbit drag, burns along the velocity vector only, no untracked debris below 10 cm, and weekends treated as workdays.</p>
+</section>
+</div></main>
+
+<script id="eng">
+/*ENGINE*/
+</script>
+<script>
+{
+const LAND=__LAND__;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const {D2R,RE,fm}=Sim;
+const cv=$("map"),ctx=cv.getContext("2d"),base=document.createElement("canvas");
+let W,cfg,running=true,acc=0,last=performance.now(),sel=-1,sortK="cash",sortDir=-1,flashes=[],seenEv=new WeakSet(),dirty=true;
+const col=(co,a=1)=>`hsla(${co.hue},72%,62%,${a})`;
+function readCfg(){return{seed:+$("seed").value|0,nCo:+$("nCo").value,fleet:+$("fleet").value,mech:$("mech").value,pcThr:+$("pcThr").value,track:$("track").value,lookMin:+$("lookMin").value,solar:$("solar").value,scarcity:$("scarcity").value,outageMin:10,minEl:+$("minEl").value,screenKm:5,slotEveryH:6,slotsPer:3,luck:1}}
+function world(){cfg=readCfg();const now=new Date();now.setUTCMinutes(0,0,0);cfg.epochMs=now.getTime();W=Sim.create(cfg);sel=-1;flashes=[];regions();dirty=true;ui()}
+function regions(){for(const co of W.cos){co.ring=[];for(let k=0;k<=48;k++){const[a,b]=Sim.dest(co.lat,co.lon,k/48*2*Math.PI,co.radius/RE);co.ring.push([a,b])}}}
+// ---------- map ----------
+let Wd=0,Hd=0,dpr=1;
+const X=lon=>((lon/D2R+180)/360)*Wd, Y=lat=>((90-lat/D2R)/180)*Hd;
+function resize(){dpr=Math.min(2,window.devicePixelRatio||1);Wd=cv.clientWidth;Hd=Wd/2;cv.width=Wd*dpr;cv.height=Hd*dpr;base.width=cv.width;base.height=cv.height;
+ const b=base.getContext("2d");b.setTransform(dpr,0,0,dpr,0,0);b.fillStyle="#0e2233";b.fillRect(0,0,Wd,Hd);
+ b.strokeStyle="rgba(150,180,210,.08)";b.lineWidth=1;for(let l=-150;l<=180;l+=30){b.beginPath();b.moveTo((l+180)/360*Wd,0);b.lineTo((l+180)/360*Wd,Hd);b.stroke()}
+ for(let l=-60;l<=60;l+=30){b.beginPath();b.moveTo(0,(90-l)/180*Hd);b.lineTo(Wd,(90-l)/180*Hd);b.stroke()}
+ b.fillStyle="#34495c";b.strokeStyle="#4d6880";b.lineWidth=.6;
+ for(const r of LAND){b.beginPath();for(let k=0;k<r.length;k+=2){const x=(r[k]+180)/360*Wd,y=(90-r[k+1])/180*Hd;k?b.lineTo(x,y):b.moveTo(x,y)}b.closePath();b.fill();b.stroke()}
+ dirty=true}
+function ring(pts,close){ctx.beginPath();let px=null;for(const[la,lo0]of pts){let lo=((lo0+3*Math.PI)%(2*Math.PI))-Math.PI;const x=X(lo),y=Y(la);if(px===null||Math.abs(x-px)>Wd/2)ctx.moveTo(x,y);else ctx.lineTo(x,y);px=x}}
+function draw(){
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.drawImage(base,0,0,Wd,Hd);
+ const ms=Sim.msAt(W,W.t),g=Sim.gmst(ms),s=Sim.sun(ms),lonS=s.ra-g,dec=s.dec;
+ // night
+ ctx.fillStyle="rgba(2,6,12,.45)";ctx.beginPath();const pole=dec<0?0:Hd;ctx.moveTo(0,pole);
+ for(let x=0;x<=Wd;x+=4){const lon=(x/Wd*360-180)*D2R,lat=Math.atan(-Math.cos(lon-lonS)/Math.tan(dec));ctx.lineTo(x,Y(lat))}ctx.lineTo(Wd,pole);ctx.closePath();ctx.fill();
+ // regions
+ for(const co of W.cos){const bh=Sim.isBH(W,co,W.t),me=co.id===sel;ring(co.ring);ctx.fillStyle=col(co,bh?(me?.35:.22):.07);ctx.fill();ctx.strokeStyle=col(co,me?1:bh?.7:.3);ctx.lineWidth=me?2:1;ctx.stroke()}
+ // selected footprints
+ if(sel>=0){ctx.strokeStyle=col(W.cos[sel],.45);ctx.lineWidth=1;for(const st of W.sats){if(st.co!==sel||!st.alive)continue;const lam=Math.acos(W.cosL[st.id]),pts=[];for(let k=0;k<=24;k++)pts.push(Sim.dest(W.lat[st.id],W.lon[st.id],k/24*2*Math.PI,lam));ring(pts);ctx.stroke()}}
+ // satellites
+ ctx.fillStyle="rgba(200,205,210,.55)";for(const st of W.sats){if(st.alive&&st.deb)ctx.fillRect(X(W.lon[st.id])-.6,Y(W.lat[st.id])-.6,1.3,1.3)}
+ for(const st of W.sats){if(!st.alive||st.deb)continue;const co=W.cos[st.co],x=X(W.lon[st.id]),y=Y(W.lat[st.id]),dim=sel>=0&&st.co!==sel;
+  if(st.thrust&&!dim){ctx.strokeStyle="#ff5a3c";ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,3.5,0,7);ctx.stroke()}
+  ctx.fillStyle=col(co,dim?.25:st.out>W.t?.45:1);const r=sel===st.co?2.6:1.7;ctx.fillRect(x-r/2*1.2,y-r/2*1.2,r*1.2,r*1.2);
+  if(st.lic){ctx.strokeStyle="#ffd166";ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,4,0,7);ctx.stroke()}}
+ // conjunction flashes
+ const now=performance.now();flashes=flashes.filter(f=>now-f.at<4000);
+ for(const f of flashes){const k=(now-f.at)/4000,a=W.sats[f.a],b=W.sats[f.b];if(!a.alive||!b.alive)continue;
+  const xa=X(W.lon[a.id]),ya=Y(W.lat[a.id]),xb=X(W.lon[b.id]),yb=Y(W.lat[b.id]);
+  ctx.strokeStyle=`rgba(255,90,60,${1-k})`;ctx.lineWidth=2;for(const[x,y]of[[xa,ya],[xb,yb]]){ctx.beginPath();ctx.arc(x,y,5+k*16,0,7);ctx.stroke()}
+  if(Math.abs(xa-xb)<Wd/2){ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(xa,ya);ctx.lineTo(xb,yb);ctx.stroke();ctx.setLineDash([])}}
+ if(sel>=0){const co=W.cos[sel];ctx.font="600 13px 'IBM Plex Sans',sans-serif";ctx.fillStyle="#fff";const x=X(co.lon),y=Y(co.lat);ctx.textAlign=x>Wd-140?"right":"left";ctx.fillText(co.name,x+(x>Wd-140?-10:10),y-8);ctx.beginPath();ctx.arc(x,y,3,0,7);ctx.fill()}
+ const d=new Date(ms);$("clock").textContent=d.toISOString().slice(0,16).replace("T"," ")+" UTC · day "+(1+Math.floor(W.t/86400));
+}
+// ---------- panels ----------
+const hhmm=h=>String(Math.floor(h)).padStart(2,"0")+":"+String(Math.floor(h%1*60)).padStart(2,"0");
+function shortOf(s){const Lr=Math.max(s.life-Sim.age(W,s),86400)/86400;return Sim.usable(s)-Sim.skRate(W,s)*Lr<1}
+function rowsData(){const n=W.cos.map(()=>({sats:0,lic:0,short:0}));for(const s of W.sats)if(s.alive&&!s.deb){n[s.co].sats++;if(s.lic)n[s.co].lic++;if(shortOf(s))n[s.co].short++}
+ return W.cos.map(co=>({co,name:co.name,hub:co.hub,sats:n[co.id].sats,lic:n[co.id].lic,lt:Sim.localHour(W,co,W.t),on:Sim.isBH(W,co,W.t),bh:co.bhT?co.bhCov/co.bhT:co.cov,cash:co.cash,net:co.recv-co.paid,dv:co.dv,short:n[co.id].sats?n[co.id].short/n[co.id].sats:0,nShort:n[co.id].short}))}
+function ui(){
+ const st=W.stats,alive=W.sats.filter(s=>s.alive&&!s.deb).length,deb=W.sats.filter(s=>s.alive&&s.deb).length,days=Math.max(W.t/86400,1/24);
+ const S=[["Satellites",alive.toLocaleString()],["Conjunction alerts",st.alerts],["Avoidance burns",st.maneuvers],["Avoidance Δv",st.dv.toFixed(1)+" m/s"],["Reboost Δv",st.dvSK.toFixed(0)+" m/s"],["Collision risk left",(st.risk).toExponential(1),"hot"],["Paid for right of way",fm(st.transfers)],["Licences sold",st.slots+" · "+fm(st.slotRev)],["Retired early or lost",st.lost],["Conflicts nobody could dodge",st.stuck,st.stuck?"hot":""],["Tracked debris",deb.toLocaleString()],["Collisions",st.collisions,st.collisions?"hot":""]];
+ $("stats").innerHTML=S.map(([k,v,c])=>`<div class="${c||""}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("");
+ $("feed").innerHTML=W.feed.slice(0,80).map(f=>{const d=new Date(Sim.msAt(W,f.t));const tag={row:"Auction",slot:"Licence",internal:"In-house",both:"Uncoordinated",collision:"Collision",debris:"Debris",stuck:"No fuel",retire:"Retired",info:"Note"}[f.type]||"Note";
+  return`<li><time>${d.toISOString().slice(11,16)}</time><div><span class="tag t-${f.type}">${tag}</span>${esc(f.text)}</div></li>`}).join("");
+ const R=rowsData().sort((a,b)=>{const x=a[sortK],y=b[sortK];return(typeof x==="string"?x.localeCompare(y):x-y)*sortDir});
+ $("tab").tBodies[0].innerHTML=R.map(r=>`<tr data-id="${r.co.id}" class="${r.co.id===sel?"sel":""}"><td style="white-space:nowrap"><span class="sw" style="background:${col(r.co)}"></span>${esc(r.name)}</td><td>${esc(r.hub)}</td><td class="n">${r.sats}${r.lic?` (${r.lic}★)`:""}</td><td class="n ${r.on?"on":""}">${hhmm(r.lt)}${r.on?" ●":""}</td><td class="n">${(r.bh*100).toFixed(0)}%</td><td class="n">${fm(Math.max(r.cash,0))}</td><td class="n ${r.net>0?"pos":r.net<0?"neg":""}">${r.net?(r.net>0?"+":"−")+fm(Math.abs(r.net)):"—"}</td><td class="n">${r.dv.toFixed(2)} m/s</td><td class="n ${r.short>.3?"neg":""}">${r.nShort} (${(r.short*100).toFixed(0)}%)</td></tr>`).join("");
+ selCard()}
+function selCard(){const el=$("selcard");if(sel<0){el.innerHTML=`<p class="small">Click a company on the map or in the table to see its fleet and follow its footprints.</p>`;return}
+ const co=W.cos[sel],mine=W.sats.filter(s=>s.co===sel&&s.alive&&!s.deb),incs=[...new Set(mine.map(s=>(s.i/D2R).toFixed(1)))].slice(0,4),alts=[...new Set(mine.map(s=>Math.round(s.nomA-RE)))].slice(0,4);
+ const avg=f=>mine.length?mine.reduce((a,s)=>a+f(s),0)/mine.length:0,fuel=avg(s=>Math.max(0,Sim.usable(s))),soc=avg(s=>s.soc),ages=avg(s=>Sim.age(W,s)/Sim.YEAR),short=mine.filter(shortOf).length;
+ const L=[["Hub",`${co.hub} (UTC${co.tz>=0?"+":""}${co.tz})`],["Local time",hhmm(Sim.localHour(W,co,W.t))+(Sim.isBH(W,co,W.t)?" · working hours":"")],["Fleet",`${mine.length} sats at ${alts.join(", ")} km, ${incs.join("°, ")}°`],["Thrusters",co.elec?"Hall effect, Isp 1,500 s":"Chemical, Isp 220 s"],["Avg fuel above disposal reserve",fuel.toFixed(1)+" m/s"],["Satellites short of fuel",`${short} of ${mine.length}`],["Avg age",ages.toFixed(1)+" years"],["Avg battery charge",(soc*100).toFixed(0)+"%"],["Coverage now",(co.cov*100).toFixed(0)+"% of region"],["Revenue at full 9–5 coverage",fm(co.rate)+"/h"],["Satellite value",fm(co.satVal)],["Ops fee per burn",fm(co.ops)],["Cash",fm(co.cash)+" (started "+fm(co.cash0)+")"],["Won / yielded",`${co.won} / ${co.yielded}`]];
+ el.innerHTML=`<h3 style="margin-top:0"><span class="sw" style="background:${col(co)}"></span>${esc(co.name)}</h3>`+L.map(([k,v])=>`<div class="row" style="justify-content:space-between;font-size:14px;border-bottom:1px solid var(--line);padding:3px 0"><span style="color:var(--mut)">${esc(k)}</span><span style="text-align:right">${esc(v)}</span></div>`).join("")+`<button id="unsel" style="margin-top:10px;width:100%">Show all companies</button>`;
+ $("unsel").onclick=()=>{sel=-1;ui()}}
+// ---------- loop ----------
+let lastUi=0;
+function frame(now){const real=Math.min(.1,(now-last)/1000);last=now;
+ if(running){acc+=real*+$("speed").value;let n=0;while(acc>=20&&n<15){Sim.step(W,20);acc-=20;n++}if(n===15)acc=0;
+  for(const ev of W.events){if(seenEv.has(ev))continue;seenEv.add(ev);if(ev.how!=="internal")flashes.push({a:ev.a,b:ev.b,at:now})}}
+ draw();if(now-lastUi>600){ui();lastUi=now}requestAnimationFrame(frame)}
+// ---------- events ----------
+$("play").onclick=()=>{running=!running;$("play").textContent=running?"Pause":"Play"};
+for(const id of["mech","pcThr","track","lookMin"])$(id).addEventListener("change",()=>{const c=readCfg();W.cfg[id]=c[id];if(id==="lookMin")W.pending.length=W.pending.length;if(id==="mech"){W.feed.unshift({t:W.t,type:"info",text:"Conflict rule switched to: "+Sim.MECH[c.mech]+"."})}ui();save()});
+$("solar").addEventListener("change",()=>{W.cfg.solar=$("solar").value;W.solar={low:.35,moderate:1,high:2.8}[W.cfg.solar];save()});
+$("boom").onclick=()=>{Sim.breakupRandom(W);ui()};
+for(const id of["nCo","fleet","minEl","scarcity"])$(id).addEventListener("change",()=>{world();save()});
+$("regen").onclick=()=>{world();save()};
+$("rand").onclick=()=>{$("seed").value=Math.floor(Math.random()*1e6);world();save()};
+$("tab").tHead.onclick=e=>{const k=e.target.closest("th")?.dataset.k;if(!k)return;sortDir=k===sortK?-sortDir:(k==="name"||k==="hub"?1:-1);sortK=k;ui()};
+$("tab").tBodies[0].onclick=e=>{const tr=e.target.closest("tr");if(!tr)return;sel=+tr.dataset.id;ui();$("mapbox").scrollIntoView({behavior:"smooth",block:"nearest"})};
+function nearest(ev){const r=cv.getBoundingClientRect(),mx=ev.clientX-r.left,my=ev.clientY-r.top;let best=null,bd=14;
+ for(const s of W.sats){if(!s.alive||s.deb)continue;const d=Math.hypot(X(W.lon[s.id])-mx,Y(W.lat[s.id])-my);if(d<bd){bd=d;best={sat:s}}}
+ if(!best){bd=30;for(const co of W.cos){const d=Math.hypot(X(co.lon)-mx,Y(co.lat)-my);if(d<bd){bd=d;best={co}}}}return{best,mx,my}}
+cv.addEventListener("click",ev=>{const{best}=nearest(ev);sel=best?(best.sat?best.sat.co:best.co.id):-1;ui()});
+cv.addEventListener("mousemove",ev=>{const{best,mx,my}=nearest(ev),tip=$("tip");if(!best){tip.style.display="none";return}
+ let h;if(best.sat){const s=best.sat,co=W.cos[s.co];h=`<b>${esc(co.name)}</b><br>Alt ${(Math.hypot(W.P[s.id*6],W.P[s.id*6+1],W.P[s.id*6+2])-RE).toFixed(0)} km · inc ${(s.i/D2R).toFixed(1)}°<br>Fuel ${Math.max(0,Sim.usable(s)).toFixed(1)} m/s above a ${Sim.deorbitDv(s.a).toFixed(0)} m/s disposal reserve${shortOf(s)?" (short)":""}<br>Age ${(Sim.age(W,s)/Sim.YEAR).toFixed(1)} of ${(s.life/Sim.YEAR).toFixed(1)} years · battery ${(s.soc*100).toFixed(0)}%${s.lit?"":" · in eclipse"}${s.lic?"<br>Licensed trajectory":""}${s.burn?`<br>Burning, ${s.burn.rem.toFixed(2)} m/s to go`:""}`}
+ else{const co=best.co;h=`<b>${esc(co.name)}</b><br>${esc(co.hub)} · ${hhmm(Sim.localHour(W,co,W.t))} local<br>Coverage now ${(co.cov*100).toFixed(0)}%`}
+ tip.innerHTML=h;tip.style.display="block";tip.style.left=Math.min(mx+12,cv.clientWidth-200)+"px";tip.style.top=(my+12)+"px"});
+cv.addEventListener("mouseleave",()=>$("tip").style.display="none");
+const ro=new ResizeObserver(resize);ro.observe(cv);
+// ---------- comparison worker ----------
+let wk=null;
+$("cmp").onclick=()=>{if(wk)wk.terminate();const c=readCfg();c.epochMs=W.cfg.epochMs;
+ const src=$("eng").textContent+`;onmessage=e=>{const c=e.data,mechs=["vickrey","split","fcfs","both","none"],out=[];
+  for(let m=0;m<mechs.length;m++){const W=Sim.create(Object.assign({},c,{mech:mechs[m]}));const N=4320;
+   for(let i=0;i<N;i++){Sim.step(W,20);if(i%216===0)postMessage({p:(m+i/N)/mechs.length})}
+   const bh=W.cos.filter(x=>x.bhT).map(x=>x.bhCov/x.bhT);out.push({mech:mechs[m],lost:W.stats.lost,stuck:W.stats.stuck,risk:W.stats.risk,dv:W.stats.dv,man:W.stats.maneuvers,alerts:W.stats.alerts,pay:W.stats.transfers,cov:bh.reduce((a,b)=>a+b,0)/bh.length,col:W.stats.collisions,
+    burden:(()=>{const y=W.cos.map(x=>x.dv);const tot=y.reduce((a,b)=>a+b,0)||1;return Math.max(...y)/tot})()})}
+  postMessage({done:out})}`;
+ wk=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));$("cmpmsg").textContent="Running five simulated days…";$("prog").firstElementChild.style.width="0";
+ wk.onmessage=e=>{if(e.data.p!==undefined){$("prog").firstElementChild.style.width=(e.data.p*100).toFixed(0)+"%";return}$("prog").firstElementChild.style.width="100%";$("cmpmsg").textContent="Seed "+c.seed+", "+W.cos.length+" companies, Pc threshold "+c.pcThr+".";showCmp(e.data.done);wk.terminate();wk=null};
+ wk.onerror=()=>{$("cmpmsg").textContent="The comparison could not run in this browser."};wk.postMessage(c)};
+function showCmp(out){const M=[["Collision probability left after one day","risk",v=>v.toExponential(1),"Lower is safer"],["Avoidance Δv spent","dv",v=>v.toFixed(1)+" m/s","Fuel burned dodging"],["Avoidance burns","man",v=>v,"Payload outages"],["Money paid for right of way","pay",v=>fm(v),"Transfers between companies"],["Average 9–5 coverage","cov",v=>(v*100).toFixed(1)+"%","Across companies"],["Conflicts nobody could dodge","stuck",v=>v,"Both sides out of fuel or time"]];
+ $("cmpout").innerHTML=M.map(([t,k,f,sub])=>{const mx=Math.max(...out.map(o=>o[k]))||1;return`<div class="metric"><h3>${t} <span class="small">· ${sub}</span></h3><div class="bars">`+out.map(o=>`<div class="bar"><div class="lab">${esc(Sim.MECH[o.mech])}</div><div class="lab"><i style="width:${(o[k]/mx*100).toFixed(1)}%"></i><span>${f(o[k])}</span></div></div>`).join("")+`</div></div>`}).join("")}
+// ---------- remember settings across reloads ----------
+const hot=window.claude&&window.claude.hot;
+function save(){}
+function start(d){const c=d&&d.cfg;if(c)for(const k of["seed","nCo","fleet","mech","pcThr","track","lookMin","solar","scarcity","minEl"])if(c[k]!==undefined&&$(k)){$(k).value=String(c[k])}
+ try{const L=JSON.parse(localStorage.getItem("orbmarket")||"null");if(!c&&L)for(const k in L)if($(k))$(k).value=String(L[k])}catch(e){}
+ world();resize();requestAnimationFrame(t=>{last=t;frame(t)})}
+save=function(){const c=readCfg();try{localStorage.setItem("orbmarket",JSON.stringify(c))}catch(e){}};
+if(hot&&hot.snapshot)hot.snapshot(()=>({cfg:readCfg()}));
+if(hot&&hot.ready)hot.ready(start);else start(hot&&hot.data||{});
+}
+</script>
+</body>
+</html>

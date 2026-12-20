@@ -47,7 +47,7 @@ input[type=range]{padding:0;accent-color:var(--acc)}
 #feed li{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px}
 #feed time{color:var(--mut);font:13px "IBM Plex Mono",monospace;padding-top:1px}
 .tag{font-size:12px;font-weight:600;padding:1px 6px;border-radius:4px;margin-right:6px;background:#2a3746}
-.tag.t-row{background:var(--acc);color:#1a0904}.tag.t-slot{background:#ffd166;color:#241a00}.tag.t-collision{background:#fff;color:#000}
+.tag.t-row{background:var(--acc);color:#1a0904}.tag.t-slot{background:#ffd166;color:#241a00}.tag.t-collision{background:#fff;color:#000}.tag.t-stuck{background:#ff8e78;color:#200}.tag.t-retire{background:#5d6b7a}
 .scroll{overflow-x:auto;max-height:520px;overflow-y:auto}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th{position:sticky;top:0;background:var(--pan);text-align:left;font-weight:600;color:var(--mut);font-size:13px;cursor:pointer;white-space:nowrap}
@@ -81,14 +81,15 @@ code{font-family:"IBM Plex Mono",monospace;font-size:14px;overflow-wrap:anywhere
 <body>
 <header class="band" style="padding-bottom:12px"><div class="wrap">
 <h1>Orbital right-of-way market</h1>
-<p class="lede">Randomly generated satellite companies chase 9-to-5 coverage over their home regions. Every predicted close approach is settled by a right-of-way auction, and the registry sells protected trajectories by sealed bid.</p>
+<p class="lede">Randomly generated satellite companies chase 9-to-5 coverage over their home regions. Each satellite carries a finite lifetime fuel budget, so every dodge competes with staying in orbit. Predicted close approaches are settled by a right-of-way auction, and the registry sells protected trajectories by sealed bid.</p>
 </div></header>
 
 <main class="band" style="padding-top:0"><div class="wrap">
 <div class="top">
  <div>
   <div id="mapbox"><canvas id="map" aria-label="World map of satellites, company regions and conjunctions"></canvas><div id="clock">—</div><div id="tip"></div></div>
-  <p class="small" style="margin-top:6px">Dots are satellites in their owner's colour, shaded discs are company service regions (bright while it is 9 to 5 there), the dark wash is night. Red rings mark conjunctions being auctioned. Click a region or satellite to follow that company.</p>
+  <p class="small" style="margin-top:6px">Dots are satellites in their owner's colour, shaded discs are company service regions (bright while it is 9 to 5 there), the dark wash is night and grey specks are debris. Red rings mark conjunctions being auctioned; a small red circle means a satellite is thrusting. Click a region or satellite to follow that company.</p>
+  <div class="stats" id="stats"></div>
  </div>
  <aside class="panel" aria-label="Controls">
   <div class="row"><button id="play" class="pri" style="flex:1">Pause</button>
@@ -97,9 +98,9 @@ code{font-family:"IBM Plex Mono",monospace;font-size:14px;overflow-wrap:anywhere
    <select id="mech"><option value="vickrey">Second-price right-of-way</option><option value="split">Split-the-difference</option><option value="fcfs">First-come rule (no market)</option><option value="both">Both maneuver (no coordination)</option><option value="none">Nobody maneuvers</option></select></label>
   <div class="two">
    <label for="pcThr">Maneuver if Pc ≥<select id="pcThr"><option value="1e-4">1 in 10,000</option><option value="1e-5" selected>1 in 100,000</option><option value="1e-6">1 in 1,000,000</option></select></label>
-   <label for="sigma">Position σ (km)<select id="sigma"><option>0.1</option><option selected>0.25</option><option>0.5</option><option>1</option></select></label>
-   <label for="lookMin">Warning time (min)<select id="lookMin"><option>45</option><option selected>90</option><option>180</option></select></label>
-   <label for="outageMin">Burn outage (min)<select id="outageMin"><option>5</option><option selected>10</option><option>30</option></select></label>
+   <label for="track">Orbit knowledge<select id="track"><option value="radar" selected>Public radar catalogue</option><option value="gps">Shared GPS ephemerides</option></select></label>
+   <label for="lookMin">Warning time<select id="lookMin"><option value="90">90 minutes</option><option value="360" selected>6 hours</option><option value="1440">24 hours</option></select></label>
+   <label for="solar">Solar activity<select id="solar"><option value="low">Low (solar minimum)</option><option value="moderate" selected>Moderate</option><option value="high">High (solar maximum)</option></select></label>
   </div>
   <h3>World</h3>
   <div class="two">
@@ -107,18 +108,19 @@ code{font-family:"IBM Plex Mono",monospace;font-size:14px;overflow-wrap:anywhere
    <label for="nCo">Companies<select id="nCo"><option>20</option><option>40</option><option selected>60</option><option>90</option></select></label>
    <label for="fleet">Fleet scale<select id="fleet"><option value="0.6">Small</option><option value="1" selected>Today</option><option value="1.6">Crowded</option><option value="2.4">Mega</option></select></label>
    <label for="minEl">Min elevation (°)<select id="minEl"><option>10</option><option selected>25</option><option>40</option></select></label>
+   <label for="scarcity" style="grid-column:1/-1">Lifetime fuel allowance for dodging<select id="scarcity"><option value="tight">Tight: 3 m/s per satellite</option><option value="normal" selected>Normal: 12 m/s per satellite</option><option value="generous">Generous: 40 m/s per satellite</option></select></label>
   </div>
   <div class="row" style="margin-top:12px"><button id="regen" style="flex:1">New world</button><button id="rand" style="flex:1">Random seed</button></div>
+  <button id="boom" style="margin-top:8px;width:100%">Break up a satellite (debris strike)</button>
   <div id="selcard" style="margin-top:14px"></div>
  </aside>
 </div>
 
-<div class="stats" id="stats"></div>
 
 <div class="cols">
  <section class="panel"><h2>Market feed</h2><ul id="feed"></ul></section>
  <section class="panel"><h2>Companies</h2><div class="scroll"><table class="stack" id="tab"><thead><tr>
-  <th data-k="name">Company</th><th data-k="hub">Hub</th><th data-k="sats">Sats</th><th data-k="lt">Local time</th><th data-k="bh">9–5 coverage</th><th data-k="cash">Cash</th><th data-k="net">Net from market</th><th data-k="dv">Avoidance Δv</th></tr></thead><tbody></tbody></table></div>
+  <th data-k="name">Company</th><th data-k="hub">Hub</th><th data-k="sats">Sats</th><th data-k="lt">Local time</th><th data-k="bh">9–5 coverage</th><th data-k="cash">Cash</th><th data-k="net">Net from market</th><th data-k="dv">Avoidance Δv</th><th data-k="short">Short of fuel</th></tr></thead><tbody></tbody></table></div>
   <p class="small" style="margin-top:8px">All companies, hubs aside, are randomly generated; names are invented.</p></section>
 </div>
 
@@ -132,42 +134,56 @@ code{font-family:"IBM Plex Mono",monospace;font-size:14px;overflow-wrap:anywhere
 
 <section class="band" style="padding-inline:0"><h2>How the model works</h2>
 <div class="notes">
- <div><h3>Orbits</h3><p>Each satellite flies a Keplerian orbit with secular J2 drift of the node, perigee and mean anomaly (μ = 398,600.4418 km³/s², Rₑ = 6,378.137 km, J2 = 1.0826×10⁻³), solved with Newton iteration on Kepler's equation. Earth rotates under it by Greenwich sidereal time, and the Sun's position sets the day-night line.</p></div>
- <div><h3>Drag and fuel</h3><p>Below 800 km an exponential atmosphere (Vallado's table) decays the orbit at a rate set by each satellite's ballistic coefficient. Operators reboost when 1.5 km low. Every burn spends propellant by the rocket equation, with Hall thrusters (Isp 1,500 s) on large fleets and chemical thrusters (220 s) on small ones.</p></div>
- <div><h3>Coverage</h3><p>A satellite covers a ground point when it is above the minimum elevation angle, which sets the footprint's Earth central angle λ = arccos(Rₑ/r · cos ε) − ε. Each company samples 13 points over its region and earns revenue in proportion to covered points, at full rate 9 to 5 local time and 10% otherwise.</p></div>
- <div><h3>Fleets</h3><p>Companies cluster around 18 real space-industry hubs with their standard UTC offsets. Fleet sizes follow a power law. Small fleets fly sun-synchronous orbits with node times picked to pass overhead in the working day; large fleets fly Walker constellations in popular shells near 550 km and 1,150 km, which is where conflicts pile up.</p></div>
- <div><h3>Conjunctions</h3><p>Every 20 s step, all satellites are propagated to the warning horizon and sorted into a spatial grid. Pairs passing within 5 km get a probability of collision from a 2D Gaussian with 20 m combined hard-body radius. Above the threshold, both operators plan the smallest tangential burn that pushes Pc ten times below it.</p></div>
- <div><h3>Right-of-way auction</h3><p>Each side's bid is its true cost of moving: fuel valued against remaining Δv, lost 9-to-5 coverage during the burn outage, and an operations fee. The higher bidder keeps its track and pays the mover its ask (second price) or the midpoint (split). Licensed trajectories always keep their track. Every 6 hours the registry sells three licences by sealed second-price bid.</p></div>
+ <div><h3>Orbits</h3><p>Each satellite flies a Keplerian orbit with secular J2 drift of the node, perigee and mean anomaly (μ = 398,600.4418 km³/s², Rₑ = 6,378.137 km, J2 = 1.0826×10⁻³). Every burn and breakup is applied to the exact position and velocity, then converted back to orbital elements, so burns change eccentricity and phasing the way real impulses do.</p></div>
+ <div><h3>Drag and solar activity</h3><p>Below 900 km an exponential atmosphere (Vallado's table) decays the orbit at a rate set by each satellite's ballistic coefficient, scaled about 0.35× at solar minimum and 2.8× at solar maximum. Operators reboost when 1.5 km low, which is the steady drain on every low satellite's tank.</p></div>
+ <div><h3>Lifetime fuel budget</h3><p>Each tank is sized at launch for its design life: reboosts at moderate solar activity, a fixed dodging allowance (3, 12 or 40 m/s), and a disposal burn that lowers perigee to 250 km. Satellites start at random ages, and their past reboosts ran 0.7 to 1.6 times the plan, so some are already short. The disposal reserve can never be spent on dodging. When fuel above it runs out, the operator deorbits the satellite years early.</p></div>
+ <div><h3>Fuel's shadow price</h3><p>A company's bid to stay put is what moving would really cost it: the share of the satellite's remaining value that the burn uses up, plus, if the tank can no longer cover the rest of the mission's reboosts, the revenue of the days of life the burn takes away. So near-empty satellites bid high and fuel-rich ones get paid to move. A satellite with nothing above its reserve, or that cannot finish a burn in time, cannot move at all.</p></div>
+ <div><h3>Power and thrust</h3><p>Large fleets use Hall thrusters (40 mN, 650 W, Isp 1,500 s); small fleets use 1 N chemical thrusters (Isp 220 s). A cylindrical Earth shadow puts satellites in eclipse, batteries charge from the solar arrays, and electric thrusters only fire with enough charge. A 0.1 m/s electric dodge takes about 15 minutes of thrusting, during which the payload is off. Earlier warning gives more time to thrust but more orbit uncertainty.</p></div>
+ <div><h3>Collision probability</h3><p>All satellites are propagated to the warning horizon every 20 s and sorted into a spatial grid. For pairs within 5 km, each object gets a radial, along-track and cross-track uncertainty that grows with warning time, worse for the public radar catalogue than for shared GPS ephemerides. The probability comes from the combined covariance projected onto the encounter plane with a 20 m hard-body radius. The planner then simulates candidate burns to find the smallest one that drives it ten times below the threshold.</p></div>
+ <div><h3>Collisions and debris</h3><p>When a close approach arrives, the outcome is drawn with its actual probability. A collision, or the debris-strike button, applies the NASA standard breakup model (fragments ≥ 10 cm: N = 0.1 M^0.75 Lc^−1.71) with fragment speeds around 80 m/s. Fragments can't maneuver, so the satellite always has to dodge, and debris decays fast because of its high area-to-mass ratio.</p></div>
+ <div><h3>Coverage and revenue</h3><p>A satellite covers a ground point above the minimum elevation angle, so the footprint's Earth central angle is λ = arccos(Rₑ/r · cos ε) − ε. Each company samples 13 points over its region and earns in proportion to covered points: full rate 9 to 5 local time and 10% otherwise. Satellites that are thrusting, slewing or out of battery earn nothing.</p></div>
+ <div><h3>The market</h3><p>The higher bidder keeps its track and pays the mover its ask (second price) or halfway between the bids (split the difference). Licensed trajectories always keep their track. Every 6 hours the registry sells three new licensed trajectories by sealed second-price bid, valued at the business-hours coverage each would add.</p></div>
 </div>
-<p class="small" style="margin-top:14px">Simplifications: mean-element propagation (no SGP4, lunisolar or radiation pressure), circular-orbit drag, no debris, weekends treated as workdays, and the tangential burn is modelled as a mean semi-major-axis change. Collisions use a 20 m hard-body radius and are rare by design, so watch the residual collision probability rather than waiting for one.</p>
+<p class="small" style="margin-top:14px">Simplifications: mean-element propagation (no SGP4, lunisolar or radiation pressure), circular-orbit drag, burns along the velocity vector only, no untracked debris below 10 cm, and weekends treated as workdays.</p>
 </section>
 </div></main>
 
 <script id="eng">
-// ===== Orbital engine + market (no DOM) =====
+// ===== Orbital engine + market (no DOM; runs in the page, in a Web Worker, or in Node) =====
 const Sim=(()=>{
-const MU=398600.4418,RE=6378.137,J2=1.08262668e-3,WE=7.2921158553e-5,G0=9.80665,D2R=Math.PI/180,TAU=2*Math.PI;
-const SUN_RATE=TAU/(365.2422*86400); // rad/s, needed RAAN drift for a sun-synchronous orbit
+const MU=398600.4418,RE=6378.137,J2=1.08262668e-3,G0=9.80665,D2R=Math.PI/180,TAU=2*Math.PI,DAY=86400,YEAR=365.25*DAY;
+const SUN_RATE=TAU/(365.2422*DAY); // rad/s: RAAN drift that makes an orbit sun-synchronous
+const HBR=0.02; // km, combined hard-body radius
 const rng=seed=>{let a=seed>>>0;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
 const jd=ms=>ms/86400000+2440587.5;
 const gmst=ms=>{const d=jd(ms)-2451545;return((280.46061837+360.98564736629*d)%360+360)%360*D2R};
 function sun(ms){const n=jd(ms)-2451545,L=(280.46+0.9856474*n)*D2R,g=(357.528+0.9856003*n)*D2R,
  lam=L+(1.915*Math.sin(g)+0.02*Math.sin(2*g))*D2R,eps=(23.439-4e-7*n)*D2R;
- return{ra:Math.atan2(Math.cos(eps)*Math.sin(lam),Math.cos(lam)),dec:Math.asin(Math.sin(eps)*Math.sin(lam))}}
-// Exponential atmosphere (Vallado, Table 8-4): base km, density kg/m3, scale height km
-const ATM=[[200,2.789e-10,37.105],[250,7.248e-11,45.546],[300,2.418e-11,53.628],[350,9.518e-12,53.298],[400,3.725e-12,58.515],[450,1.585e-12,60.828],[500,6.967e-13,63.822],[600,1.454e-13,71.835],[700,3.614e-14,88.667],[800,1.17e-14,124.64],[900,5.245e-15,181.05],[1000,3.019e-15,268],[1100,1.585e-15,269]];
-function rho(h){let b=ATM[0];for(const r of ATM)if(h>=r[0])b=r;return b[1]*Math.exp(-(h-b[0])/b[2])}
+ const ra=Math.atan2(Math.cos(eps)*Math.sin(lam),Math.cos(lam)),dec=Math.asin(Math.sin(eps)*Math.sin(lam));
+ return{ra,dec,u:[Math.cos(dec)*Math.cos(ra),Math.cos(dec)*Math.sin(ra),Math.sin(dec)]}}
+// Exponential atmosphere (Vallado, Table 8-4, moderate solar activity): base km, density kg/m3, scale height km
+const ATM=[[150,2.07e-9,22.523],[180,5.464e-10,29.74],[200,2.789e-10,37.105],[250,7.248e-11,45.546],[300,2.418e-11,53.628],[350,9.518e-12,53.298],[400,3.725e-12,58.515],[450,1.585e-12,60.828],[500,6.967e-13,63.822],[600,1.454e-13,71.835],[700,3.614e-14,88.667],[800,1.17e-14,124.64],[900,5.245e-15,181.05],[1000,3.019e-15,268],[1100,1.585e-15,269]];
+const SOLAR={low:0.35,moderate:1,high:2.8}; // density multiplier vs. moderate activity (approximate at 400-600 km)
+function rho(h,f){let b=ATM[0];for(const r of ATM)if(h>=r[0])b=r;return f*b[1]*Math.exp(-(h-b[0])/b[2])}
 function rates(s){const a=s.a,e=s.e,n=Math.sqrt(MU/a**3),p=a*(1-e*e),k=1.5*J2*(RE/p)**2*n,c=Math.cos(s.i);
- s.n=n;s.dO=-k*c;s.dw=k/2*(5*c*c-1);s.dM=n+k/2*Math.sqrt(1-e*e)*(3*c*c-1)}
+ s.dO=-k*c;s.dw=k/2*(5*c*c-1);s.dM=n+k/2*Math.sqrt(1-e*e)*(3*c*c-1)}
 const ssoInc=a=>Math.acos(-SUN_RATE/(1.5*J2*(RE/a)**2*Math.sqrt(MU/a**3)));
-function reepoch(s,t){const d=t-s.t0;s.O0+=s.dO*d;s.w0+=s.dw*d;s.M0=(s.M0+s.dM*d)%TAU;s.t0=t}
+function reepoch(s,t){const d=t-s.t0;s.O0+=s.dO*d;s.w0+=s.dw*d;s.M0=((s.M0+s.dM*d)%TAU+TAU)%TAU;s.t0=t}
 // Secular-J2 Keplerian state (ECI, km and km/s) written into out[o..o+5]
 function pv(s,t,out,o){const d=t-s.t0,O=s.O0+s.dO*d,w=s.w0+s.dw*d,M=(s.M0+s.dM*d)%TAU,e=s.e,a=s.a;
- let E=M;for(let k=0;k<3;k++)E-=(E-e*Math.sin(E)-M)/(1-e*Math.cos(E));
+ let E=M;for(let k=0;k<(e>0.01?6:3);k++)E-=(E-e*Math.sin(E)-M)/(1-e*Math.cos(E));
  const cE=Math.cos(E),sE=Math.sin(E),sq=Math.sqrt(1-e*e),r=a*(1-e*cE),xp=a*(cE-e),yp=a*sq*sE,f=Math.sqrt(MU*a)/r,vx=-f*sE,vy=f*sq*cE;
  const cO=Math.cos(O),sO=Math.sin(O),cw=Math.cos(w),sw=Math.sin(w),ci=Math.cos(s.i),si=Math.sin(s.i);
  const P1=cO*cw-sO*sw*ci,P2=sO*cw+cO*sw*ci,P3=sw*si,Q1=-cO*sw-sO*cw*ci,Q2=-sO*sw+cO*cw*ci,Q3=cw*si;
  out[o]=P1*xp+Q1*yp;out[o+1]=P2*xp+Q2*yp;out[o+2]=P3*xp+Q3*yp;out[o+3]=P1*vx+Q1*vy;out[o+4]=P2*vx+Q2*vy;out[o+5]=P3*vx+Q3*vy}
+// State vector -> elements (epoch t). Inverse of pv, so burns and breakups are exact two-body impulses.
+function setRV(s,x,t){const[rx,ry,rz,vx,vy,vz]=x,r=Math.hypot(rx,ry,rz),v2=vx*vx+vy*vy+vz*vz,rv=rx*vx+ry*vy+rz*vz;
+ const hx=ry*vz-rz*vy,hy=rz*vx-rx*vz,hz=rx*vy-ry*vx,h=Math.hypot(hx,hy,hz);
+ const ex=((v2-MU/r)*rx-rv*vx)/MU,ey=((v2-MU/r)*ry-rv*vy)/MU,ez=((v2-MU/r)*rz-rv*vz)/MU;let e=Math.hypot(ex,ey,ez);
+ const a=1/(2/r-v2/MU),i=Math.acos(Math.max(-1,Math.min(1,hz/h))),O=Math.atan2(hx,-hy),si=Math.sin(i)||1e-9,cO=Math.cos(O),sO=Math.sin(O);
+ const u=Math.atan2(rz/si,rx*cO+ry*sO);let w=e>1e-9?Math.atan2(ez/si,ex*cO+ey*sO):0;if(e<1e-9)e=0;
+ const nu=u-w,E=2*Math.atan(Math.sqrt((1-e)/(1+e))*Math.tan(nu/2)),M=E-e*Math.sin(E);
+ Object.assign(s,{a,e,i,O0:O,w0:w,M0:(M%TAU+TAU)%TAU,t0:t});rates(s)}
 const unit=(lat,lon)=>[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];
 function dest(lat,lon,brg,ang){const la=Math.asin(Math.sin(lat)*Math.cos(ang)+Math.cos(lat)*Math.sin(ang)*Math.cos(brg));
  return[la,lon+Math.atan2(Math.sin(brg)*Math.sin(ang)*Math.cos(lat),Math.cos(ang)-Math.sin(lat)*Math.sin(la))]}
@@ -176,12 +192,37 @@ const HUBS=[["Los Angeles",34.05,-118.24,-8],["Seattle",47.61,-122.33,-8],["Denv
 const SYL=["ka","vel","tor","mir","sa","den","lo","ri","zan","bel","or","nis","tal","vex","pra","qu","ny","ash","em","dra","sol","ky","ren","ith"],SUF=["Orbital","Space","Systems","Sat","Aerospace","Networks","Link","Geo"];
 const SHELLS=[340,525,540,550,560,570,600,1110,1130,1150,1200,1325];
 const MECH={vickrey:"Second-price right-of-way",split:"Split-the-difference",fcfs:"First-come rule (no market)",both:"Both maneuver (no coordination)",none:"Nobody maneuvers"};
+const MARGIN={tight:3,normal:12,generous:40}; // m/s of collision-avoidance allowance in each satellite's lifetime budget
+// 1-sigma position uncertainty (km) radial / in-track / cross-track at epoch, and growth per day of prediction
+const TRACK={gps:{b:[0.03,0.08,0.04],g:[0.02,0.4,0.05]},radar:{b:[0.12,0.4,0.15],g:[0.08,2.0,0.2]}};
+// Bus classes: Hall-effect smallsat vs chemical cubesat/smallsat
+const BUS={elec:{m:[260,320],isp:1500,F:0.04,Pthr:650,Psol:1800,Pbus:900,batt:2000,life:5},chem:{m:[120,220],isp:220,F:1,Pthr:20,Psol:320,Pbus:160,batt:320,life:4}};
+
+const deorbitDv=a=>{const rp=RE+250;if(a<=rp)return 0;const v=Math.sqrt(MU/a),va=Math.sqrt(MU*(2/a-2/(a+rp)));return(v-va)*1000};
+const dvLeft=s=>s.deb?0:s.isp*G0*Math.log((s.dry+s.prop)/s.dry);
+const usable=s=>dvLeft(s)-deorbitDv(s.a); // above the end-of-life disposal reserve
+function skRate(W,s){const h=s.a-RE;if(h>800)return 0;const v=Math.sqrt(MU/s.a)*1000,da=s.B*rho(h,W.solar)*Math.sqrt(MU*1e9*s.a*1e3)*DAY;return v/(2*s.a*1e3)*da} // m/s per day of reboost
+const mass=s=>s.dry+(s.prop||0);
+const accel=s=>s.F/mass(s); // m/s2
+
+function makeSat(W,co,R,el,age){
+ const b=co.elec?BUS.elec:BUS.chem,U=(x,y)=>x+(y-x)*R(),m=U(b.m[0],b.m[1]),life=b.life*YEAR*U(.9,1.3);
+ const s=Object.assign({id:W.sats.length,co:co.id,dry:m,prop:0,isp:b.isp,F:b.F,Pthr:b.Pthr,Psol:b.Psol*U(.9,1.1),Pbus:b.Pbus*U(.9,1.1),batt:b.batt,soc:U(.7,1),
+  B:2.2*U(2,6)/m,life,age0:age,launched:-age,lic:false,out:0,alive:true,burn:null,deb:false,nomA:el.a,lit:true},el);
+ rates(s);age=Math.min(age,0.97*life);s.age0=age;s.launched=-age;
+ // Propellant sized for the design life at moderate solar activity: reboosts + avoidance allowance + disposal
+ const sk=skRate({solar:1},s)*life/DAY,need=sk+W.cfg.margin+deorbitDv(s.a),mp=m*(Math.exp(need/(s.isp*G0))-1);
+ // Fuel already spent by this age: reboosts (the real solar cycle ran 0.7-1.6x the design case) plus avoidance burns
+ const f=age/life,spent=sk*f*U(0.7,1.6)+W.cfg.margin*f*U(0,2),left=Math.max(deorbitDv(s.a)+U(0.4,3),need-spent);
+ s.dry=m;s.prop=Math.min(mp,m*(Math.exp(left/(s.isp*G0))-1));return s}
 
 function create(c){
  const R=rng(c.seed),U=(a,b)=>a+(b-a)*R(),N=()=>{let u=0;while(!u)u=R();return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*R())},pick=a=>a[Math.floor(R()*a.length)];
- const W={cfg:c,t:0,ms0:c.epochMs,cos:[],sats:[],events:[],feed:[],pending:[],stats:{screened:0,alerts:0,maneuvers:0,dv:0,dvSK:0,fuelKg:0,transfers:0,risk:0,riskAvoided:0,collisions:0,slotRev:0,slots:0,reentries:0},nextSlot:c.slotEveryH*3600,lastCov:-1e9,lastDrag:0};
- const hubW=HUBS.map(()=>R()**2+0.05),hw=hubW.reduce((a,b)=>a+b,0);
- const used=new Set();
+ c.margin=MARGIN[c.scarcity]??12;
+ const W={cfg:c,R,t:0,ms0:c.epochMs,solar:SOLAR[c.solar]??1,cos:[],sats:[],events:[],feed:[],pending:[],
+  stats:{screened:0,alerts:0,maneuvers:0,dv:0,dvSK:0,fuelKg:0,transfers:0,risk:0,collisions:0,slotRev:0,slots:0,reentries:0,retired:0,stuck:0,debris:0,debrisAlerts:0,lost:0},
+  nextSlot:c.slotEveryH*3600,lastCov:0,lastSlow:0};
+ const hubW=HUBS.map(()=>R()**2+0.05),hw=hubW.reduce((a,b)=>a+b,0),used=new Set();
  for(let k=0;k<c.nCo;k++){
   let u=R()*hw,h=0;while(u>hubW[h])u-=hubW[h++];const hub=HUBS[h];
   const lat=(hub[1]+N()*2.5)*D2R,lon=(hub[2]+N()*3)*D2R;
@@ -189,10 +230,9 @@ function create(c){
   const n=Math.max(2,Math.min(Math.round(c.fleet*5*R()**-1.05),Math.round(c.fleet*600)));
   const satVal=Math.exp(Math.log(n>40?1.2e6:3e6)+N()*0.45),radius=U(450,1100);
   const pts=[unit(lat,lon)];for(const ring of[0.45,0.9])for(let j=0;j<6;j++){const[a,b]=dest(lat,lon,j*TAU/6+ring,ring*radius/RE);pts.push(unit(a,b))}
-  W.cos.push({id:k,name,hub:hub[0],lat,lon,tz:hub[3],hue:(k*137.508)%360,n0:n,satVal,radius,pts,
-   ops:Math.exp(Math.log(4000)+N()*0.5),rate:2500*n**0.75*Math.exp(N()*0.35),cash:n*satVal*0.25*Math.exp(N()*0.5)+6e6,dv:0,dvSK:0,fuelKg:0,paid:0,recv:0,won:0,yielded:0,rev:0,cov:0,bhCov:0,bhT:0,allCov:0,allT:0,slotsWon:0,elec:n>40||R()<.3});
-  W.cos[k].cash0=W.cos[k].cash;
- }
+  const co={id:k,name,hub:hub[0],lat,lon,tz:hub[3],hue:(k*137.508)%360,n0:n,satVal,radius,pts,ops:Math.exp(Math.log(4000)+N()*0.5),
+   rate:2500*n**0.75*Math.exp(N()*0.35),cash:n*satVal*0.25*Math.exp(N()*0.5)+6e6,dv:0,dvSK:0,fuelKg:0,paid:0,recv:0,won:0,yielded:0,stuck:0,retired:0,lost:0,rev:0,cov:0,bhCov:0,bhT:0,slotsWon:0,elec:n>40||R()<.3};
+  co.cash0=co.cash;W.cos.push(co)}
  const sunRA=sun(c.epochMs).ra;
  for(const co of W.cos){
   const n=co.n0,plan=[];
@@ -204,119 +244,179 @@ function create(c){
    for(let s=0;s<shells;s++){const alt=pick(SHELLS)+U(-3,3),inc=Math.min(97,Math.max(Math.abs(co.lat/D2R)+U(4,18),30)),m=Math.round(n/shells),P=Math.max(2,Math.round(Math.sqrt(m)*U(.6,1.1))),off=R()*TAU;
     for(let j=0;j<P;j++)plan.push({a:RE+alt,i:inc*D2R,O:off+j*TAU/P,k:Math.round(m/P),walker:true,F:Math.floor(R()*P),P,m,j})}
   }
-  let made=0;
-  for(const pl of plan){const ph=R()*TAU;for(let q=0;q<pl.k&&made<n;q++,made++){
-   const mass=co.elec?U(260,320):U(120,220),prop=mass*U(.06,.12);
-   const w0=R()*TAU,s={id:W.sats.length,co:co.id,a:pl.a,e:U(1e-4,1.2e-3),i:pl.i,O0:pl.O,w0,M0:((ph+q*TAU/pl.k+(pl.walker?pl.j*pl.F*TAU/pl.m:0)-w0)%TAU+TAU)%TAU,t0:0,
-    nomA:pl.a,dry:mass-prop,prop,isp:co.elec?1500:220,B:2.2*U(2,8)/mass,launched:-R()*1e8,lic:false,out:0,alive:true};
-   rates(s);W.sats.push(s)}}
+  let made=0;const life=(co.elec?BUS.elec:BUS.chem).life*YEAR;
+  for(const pl of plan){const ph=R()*TAU,age=R()*life*0.95;for(let q=0;q<pl.k&&made<n;q++,made++){
+   const w0=R()*TAU,el={a:pl.a,e:U(1e-4,1.2e-3),i:pl.i,O0:pl.O,w0,M0:((ph+q*TAU/pl.k+(pl.walker?pl.j*pl.F*TAU/pl.m:0)-w0)%TAU+TAU)%TAU,t0:0};
+   W.sats.push(makeSat(W,co,R,el,Math.min(life*0.97,Math.max(0,age+U(-.1,.1)*life))))}}
  }
- const N2=W.sats.length;W.P=new Float64Array(N2*6);W.F=new Float64Array(N2*6);W.lat=new Float32Array(N2);W.lon=new Float32Array(N2);W.cosL=new Float32Array(N2);
+ alloc(W);
  log(W,"info",`${W.cos.length} companies, ${W.sats.length} satellites generated across ${new Set(W.cos.map(c=>c.hub)).size} hubs.`);
- positions(W);coverage(W,0);return W;
+ positions(W,0);coverage(W,0);return W;
 }
-function grow(W,s){W.sats.push(s);for(const k of["P","F"]){const a=new Float64Array(W.sats.length*6);a.set(W[k]);W[k]=a}for(const k of["lat","lon","cosL"]){const a=new Float32Array(W.sats.length);a.set(W[k]);W[k]=a}}
-const dvLeft=s=>s.isp*G0*Math.log((s.dry+s.prop)/s.dry);
-function burn(W,s,dv,kind){ // dv m/s, tangential: changes semi-major axis (Gauss), consumes propellant (Tsiolkovsky)
- const m=s.dry+s.prop,mp=Math.min(s.prop,m*(1-Math.exp(-Math.abs(dv)/(s.isp*G0))));s.prop-=mp;
- reepoch(s,W.t);const v=Math.sqrt(MU/s.a);s.a+=2*s.a*(dv/1000)/v;rates(s);
- const co=W.cos[s.co];co.fuelKg+=mp;W.stats.fuelKg+=mp;if(kind==="sk"){co.dvSK+=Math.abs(dv);W.stats.dvSK+=Math.abs(dv)}else{co.dv+=Math.abs(dv);W.stats.dv+=Math.abs(dv)}}
+function alloc(W){const n=W.sats.length;for(const k of["P","F"]){const a=new Float64Array(n*6);if(W[k])a.set(W[k].subarray(0,Math.min(W[k].length,n*6)));W[k]=a}
+ for(const k of["lat","lon","cosL"]){const a=new Float32Array(n);if(W[k])a.set(W[k].subarray(0,Math.min(W[k].length,n)));W[k]=a}}
 const msAt=(W,t)=>W.ms0+t*1000;
-function positions(W){const g=gmst(msAt(W,W.t)),P=W.P;
+const age=(W,s)=>s.age0+W.t;
+
+// ---------- burns ----------
+const X6=new Float64Array(6);
+function impulse(W,s,dv,t){ // tangential impulse dv (m/s) at time t, exact two-body
+ pv(s,t,X6,0);const v=Math.hypot(X6[3],X6[4],X6[5]),k=(dv/1000)/v;X6[3]+=X6[3]*k;X6[4]+=X6[4]*k;X6[5]+=X6[5]*k;setRV(s,X6,t)}
+function spend(W,s,dv,kind){const m=mass(s),mp=Math.min(s.prop,m*(1-Math.exp(-Math.abs(dv)/(s.isp*G0))));s.prop-=mp;
+ const co=W.cos[s.co];co.fuelKg+=mp;W.stats.fuelKg+=mp;if(kind==="sk"){co.dvSK+=Math.abs(dv);W.stats.dvSK+=Math.abs(dv)}else{co.dv+=Math.abs(dv);W.stats.dv+=Math.abs(dv)}}
+const burnTime=(s,dv)=>Math.abs(dv)/accel(s)/(s.F<0.5?0.75:1); // electric thrusters only fire ~75% of the time (power, eclipse)
+function canThrust(s){return s.F>=0.5||(s.soc>0.4&&(s.lit||s.soc>0.6))}
+function runBurns(W,dt){for(const s of W.sats){if(!s.alive||!s.burn)continue;s.thrust=false;if(!canThrust(s))continue;
+ const b=s.burn,dv=Math.min(b.rem,accel(s)*dt);if(dv<=0||s.prop<=0){s.burn=null;continue}
+ impulse(W,s,b.sign*dv,W.t);spend(W,s,dv,b.kind);b.rem-=dv;s.thrust=true;
+ if(b.rem<=1e-6){s.burn=null;s.out=Math.max(s.out,W.t+300)}}} // 5 min to slew back to payload attitude
+
+// ---------- state each step ----------
+function positions(W,dt){const g=gmst(msAt(W,W.t)),P=W.P,su=sun(msAt(W,W.t)).u,el=W.cfg.minEl*D2R;
  for(const s of W.sats){if(!s.alive)continue;const o=s.id*6;pv(s,W.t,P,o);const x=P[o],y=P[o+1],z=P[o+2],r=Math.hypot(x,y,z);
   W.lat[s.id]=Math.asin(z/r);let L=Math.atan2(y,x)-g;L=(L+3*Math.PI)%TAU-Math.PI;W.lon[s.id]=L;
-  const el=W.cfg.minEl*D2R;W.cosL[s.id]=Math.cos(Math.acos(RE/r*Math.cos(el))-el)}}
+  W.cosL[s.id]=Math.cos(Math.acos(RE/r*Math.cos(el))-el);
+  if(s.deb)continue;
+  const d=x*su[0]+y*su[1]+z*su[2];s.lit=d>0||(r*r-d*d)>RE*RE; // cylindrical Earth shadow
+  if(dt>0){const P_=(s.lit?s.Psol:0)-s.Pbus-(s.thrust?s.Pthr:0);s.soc=Math.max(0,Math.min(1,s.soc+P_*dt/3600/s.batt))}}}
 const localHour=(W,co,t)=>((msAt(W,t)/3600000+co.tz)%24+24)%24;
 const isBH=(W,co,t)=>{const h=localHour(W,co,t);return h>=9&&h<17};
 function covers(W,s,p){const id=s.id,la=W.lat[id],lo=W.lon[id],c=Math.cos(la);return c*Math.cos(lo)*p[0]+c*Math.sin(lo)*p[1]+Math.sin(la)*p[2]>W.cosL[id]}
+const serving=(W,s)=>s.alive&&!s.deb&&s.out<=W.t&&!(s.burn&&s.F<0.5)&&s.soc>0.08;
 function coverage(W,dt){
- const byCo=W.cos.map(()=>[]);for(const s of W.sats)if(s.alive&&s.out<=W.t)byCo[s.co].push(s);
+ const byCo=W.cos.map(()=>[]);for(const s of W.sats)if(serving(W,s))byCo[s.co].push(s);
  for(const co of W.cos){let hit=0;for(const p of co.pts){for(const s of byCo[co.id])if(covers(W,s,p)){hit++;break}}
-  co.cov=hit/co.pts.length;co.bh=isBH(W,co,W.t);
-  if(dt>0){const r=co.rate*co.cov*(co.bh?1:0.1)*dt/3600;co.cash+=r;co.rev+=r;co.allCov+=co.cov*dt;co.allT+=dt;if(co.bh){co.bhCov+=co.cov*dt;co.bhT+=dt}}}
-}
-// marginal share of a company's region served only by this satellite right now
+  co.cov=hit/co.pts.length;co.bh=isBH(W,co,W.t);co.nAlive=byCo[co.id].length;
+  if(dt>0){const r=co.rate*co.cov*(co.bh?1:0.1)*dt/3600;co.cash+=r;co.rev+=r;if(co.bh){co.bhCov+=co.cov*dt;co.bhT+=dt}}}}
 function marginal(W,s){const co=W.cos[s.co];let only=0;for(const p of co.pts){if(!covers(W,s,p))continue;let other=false;
- for(const q of W.sats)if(q!==s&&q.co===s.co&&q.alive&&q.out<=W.t&&covers(W,q,p)){other=true;break}if(!other)only++}return only/co.pts.length}
-const HBR=0.02;
-function pc(W,d){const sc2=2*W.cfg.sigma**2;return HBR*HBR/(2*sc2)*Math.exp(-d*d/(2*sc2))}
-const tmp=new Float64Array(12);
-function missAt(a,b,tc){pv(a,tc-20,tmp,0);pv(b,tc-20,tmp,6);const rx=tmp[0]-tmp[6],ry=tmp[1]-tmp[7],rz=tmp[2]-tmp[8],vx=tmp[3]-tmp[9],vy=tmp[4]-tmp[10],vz=tmp[5]-tmp[11];
- let u=-(rx*vx+ry*vy+rz*vz)/(vx*vx+vy*vy+vz*vz);u=Math.max(0,Math.min(40,u));return Math.hypot(rx+vx*u,ry+vy*u,rz+vz*u)}
-// smallest tangential burn now that pushes Pc at TCA below threshold/10 (trial propagation of both objects)
-function planDV(W,s,o,tc){const save={a:s.a,O0:s.O0,w0:s.w0,M0:s.M0,t0:s.t0},goal=W.cfg.pcThr/10;let best=null;
- for(const dv of[0.02,0.04,0.08,0.15,0.3,0.6,1.2,2.4]){for(const sg of[1,-1]){reepoch(s,W.t);const v=Math.sqrt(MU/s.a);s.a+=2*s.a*(sg*dv/1000)/v;rates(s);
-   const d=missAt(s,o,tc);Object.assign(s,save);rates(s);if(pc(W,d)<goal&&(!best||dv<Math.abs(best.dv)))best={dv:sg*dv,miss:d}}if(best)break}
- return best||{dv:2.4,miss:missAt(s,o,tc)}}
-function yieldCost(W,s,dv){const co=W.cos[s.co],fuel=co.satVal*Math.abs(dv)/Math.max(dvLeft(s),0.5),outage=co.rate*marginal(W,s)*(isBH(W,co,W.t)?1:0.1)*W.cfg.outageMin/60;
- return{fuel,outage,ops:co.ops,total:fuel+outage+co.ops}}
+ for(const q of W.sats)if(q!==s&&q.co===s.co&&serving(W,q)&&covers(W,q,p)){other=true;break}if(!other)only++}return only/co.pts.length}
+
+// ---------- conjunction assessment ----------
+const T12=new Float64Array(12);
+function closest(a,b,tc){pv(a,tc-30,T12,0);pv(b,tc-30,T12,6);const rx=T12[0]-T12[6],ry=T12[1]-T12[7],rz=T12[2]-T12[8],vx=T12[3]-T12[9],vy=T12[4]-T12[10],vz=T12[5]-T12[11];
+ let u=-(rx*vx+ry*vy+rz*vz)/(vx*vx+vy*vy+vz*vz);u=Math.max(0,Math.min(60,u));
+ return{d:Math.hypot(rx+vx*u,ry+vy*u,rz+vz*u),m:[rx+vx*u,ry+vy*u,rz+vz*u],v:[vx,vy,vz],X:T12.slice()}}
+// 1-sigma position uncertainty in radial / in-track / cross-track (km), growing with prediction time
+function sig(W,s){const L=W.cfg.lookMin/1440,T=TRACK[s.deb?"radar":W.cfg.track]||TRACK.radar,k=s.deb?2:1;return T.b.map((b,i)=>k*(b+T.g[i]*L))}
+function cov3(C,X,o,sg){const r=[X[o],X[o+1],X[o+2]],v=[X[o+3],X[o+4],X[o+5]],rn=Math.hypot(...r),R_=r.map(x=>x/rn);
+ const c=[R_[1]*v[2]-R_[2]*v[1],R_[2]*v[0]-R_[0]*v[2],R_[0]*v[1]-R_[1]*v[0]],cn=Math.hypot(...c),C_=c.map(x=>x/cn),I=[C_[1]*R_[2]-C_[2]*R_[1],C_[2]*R_[0]-C_[0]*R_[2],C_[0]*R_[1]-C_[1]*R_[0]];
+ for(const[u,s2]of[[R_,sg[0]**2],[I,sg[1]**2],[C_,sg[2]**2]])for(let i=0;i<3;i++)for(let j=0;j<3;j++)C[i*3+j]+=s2*u[i]*u[j]}
+// Probability of collision: 2D Gaussian in the encounter plane (short-encounter, small-HBR form of Foster's method)
+function pcOf(W,a,b,cl){const C=new Float64Array(9);cov3(C,cl.X,0,sig(W,a));cov3(C,cl.X,6,sig(W,b));
+ const vn=Math.hypot(...cl.v),z=cl.v.map(x=>x/vn);let x=cl.d>1e-6?cl.m.map(q=>q/cl.d):null;
+ if(!x){const t=Math.abs(z[0])<.9?[1,0,0]:[0,1,0];x=[t[1]*z[2]-t[2]*z[1],t[2]*z[0]-t[0]*z[2],t[0]*z[1]-t[1]*z[0]];const n=Math.hypot(...x);x=x.map(q=>q/n)}
+ const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+ const q=(u,w)=>{let s=0;for(let i=0;i<3;i++)for(let j=0;j<3;j++)s+=u[i]*C[i*3+j]*w[j];return s};
+ const cxx=q(x,x),cyy=q(y,y),cxy=q(x,y),det=cxx*cyy-cxy*cxy;
+ return Math.min(1,HBR*HBR/(2*Math.sqrt(det))*Math.exp(-0.5*cl.d*cl.d*cyy/det))}
+// Smallest finite tangential burn, started now, that drives Pc below threshold/10. Burns are simulated
+// as an impulse at the burn's midpoint; it must finish a minute before closest approach.
+function planDV(W,s,o,tc){const goal=W.cfg.pcThr/10,save={a:s.a,e:s.e,i:s.i,O0:s.O0,w0:s.w0,M0:s.M0,t0:s.t0};let best=null;
+ for(const dv of[0.02,0.04,0.08,0.15,0.3,0.6,1.2,2.4,4]){const tb=burnTime(s,dv);if(W.t+tb>tc-60)break;
+  for(const sg of[1,-1]){impulse(W,s,sg*dv,W.t+tb/2);const cl=closest(s,o,tc),p=pcOf(W,s,o,cl);Object.assign(s,save);rates(s);
+   if(p<goal){best={dv:sg*dv,tb,miss:cl.d};break}}if(best)break}
+ return best||{fail:true,dv:0,tb:0}}
+function moveCost(W,s,pl){ // what this operator honestly loses by moving: fuel, shortened life, lost service, ops fee
+ if(pl.fail||s.deb)return{total:Infinity,why:"cannot finish a burn in time"};
+ const co=W.cos[s.co],dv=Math.abs(pl.dv),Fa=usable(s);if(Fa<dv)return{total:Infinity,why:"no fuel above its disposal reserve"};
+ const Lr=Math.max(s.life-age(W,s),DAY)/DAY,rsk=skRate(W,s),surplus=Fa-rsk*Lr;
+ const daily=co.rate*(8+1.6)*Math.max(co.bhT?co.bhCov/co.bhT:co.cov,.05)/Math.max(co.nAlive||1,1);
+ const fuel=co.satVal*(Lr*DAY/s.life)*dv/Fa,life=surplus<dv?Math.min(Lr,(dv-Math.max(surplus,0))/Math.max(rsk,1e-3))*daily:0;
+ const outage=co.rate*marginal(W,s)*(isBH(W,co,W.t)?1:0.1)*(pl.tb+300)/3600;
+ return{fuel,life,outage,ops:co.ops,total:fuel+life+outage+co.ops,scarce:life>0}}
 function log(W,type,text,extra){W.feed.unshift(Object.assign({t:W.t,type,text},extra||{}));if(W.feed.length>200)W.feed.length=200}
-const fm=x=>x>=1e6?"$"+(x/1e6).toFixed(2)+"M":x>=1e4?"$"+Math.round(x/1e3)+"k":x>=1e3?"$"+(x/1e3).toFixed(1)+"k":"$"+Math.round(x);
-function move(W,s,plan){burn(W,s,plan.dv);s.out=W.t+W.cfg.outageMin*60;W.stats.maneuvers++}
-function resolve(W,ev){const a=W.sats[ev.a],b=W.sats[ev.b],A=W.cos[a.co],B=W.cos[b.co],mech=W.cfg.mech,tc=ev.tc;
+const fm=x=>!isFinite(x)?"∞":x>=1e6?"$"+(x/1e6).toFixed(2)+"M":x>=1e4?"$"+Math.round(x/1e3)+"k":x>=1e3?"$"+(x/1e3).toFixed(1)+"k":"$"+Math.round(x);
+const f2=x=>Math.abs(x).toFixed(2);
+function move(W,s,pl){s.burn={rem:Math.abs(pl.dv),sign:Math.sign(pl.dv),kind:"ca"};s.out=Math.max(s.out,W.t+(s.F<0.5?0:300));W.stats.maneuvers++}
+function resolve(W,ev){const a=W.sats[ev.a],b=W.sats[ev.b],mech=W.cfg.mech,tc=ev.tc;
  if(mech==="none"){ev.how="none";return}
- const pa=planDV(W,a,b,tc),pb=planDV(W,b,a,tc);
- if(mech==="both"){move(W,a,pa);move(W,b,pb);ev.how="both";log(W,"both",`${A.name} and ${B.name} both burned without coordinating (${Math.abs(pa.dv).toFixed(2)} + ${Math.abs(pb.dv).toFixed(2)} m/s).`,{cos:[A.id,B.id]});return}
- const ca=yieldCost(W,a,pa.dv),cb=yieldCost(W,b,pb.dv);
- let y,k,py,cy,ck,how,pay=0;
- const assign=(yy)=>{if(yy===a){y=a;k=b;py=pa;cy=ca;ck=cb}else{y=b;k=a;py=pb;cy=cb;ck=ca}};
+ if(a.deb||b.deb){const s=a.deb?b:a,o=a.deb?a:b,co=W.cos[s.co];if(s.burn){ev.how="busy";return}const pl=planDV(W,s,o,tc),c=moveCost(W,s,pl);W.stats.debrisAlerts++;
+  if(isFinite(c.total)){move(W,s,pl);co.yielded++;ev.how="debris";ev.yielder=s.id;log(W,"debris",`${co.name} dodged a debris fragment (${f2(pl.dv)} m/s${s.F<0.5?`, ${Math.round(pl.tb/60)} min of thrusting`:""}).`,{cos:[co.id]})}
+  else{ev.how="stuck";co.stuck++;W.stats.stuck++;log(W,"stuck",`${co.name} could not dodge a debris fragment: ${c.why}. Pc ${ev.pc.toExponential(1)}.`,{cos:[co.id]})}return}
+ if(a.burn||b.burn){ev.how="busy";return}
+ const A=W.cos[a.co],B=W.cos[b.co],pa=planDV(W,a,b,tc),pb=planDV(W,b,a,tc);
+ if(mech==="both"){let n=0;for(const[s,p]of[[a,pa],[b,pb]])if(!p.fail&&usable(s)>=Math.abs(p.dv)){move(W,s,p);n++}ev.how="both";
+  log(W,"both",`${A.name} and ${B.name} both burned without coordinating (${f2(pa.dv)} + ${f2(pb.dv)} m/s).`,{cos:[A.id,B.id]});return}
+ const ca=moveCost(W,a,pa),cb=moveCost(W,b,pb);let y,k,py,cy,ck,how,pay=0;
+ const assign=yy=>{if(yy===a){y=a;k=b;py=pa;cy=ca;ck=cb}else{y=b;k=a;py=pb;cy=cb;ck=ca}};
+ if(!isFinite(ca.total)&&!isFinite(cb.total)){ev.how="stuck";A.stuck++;B.stuck++;W.stats.stuck++;log(W,"stuck",`Neither ${A.name} (${ca.why}) nor ${B.name} (${cb.why}) can move. Pc ${ev.pc.toExponential(1)}.`,{cos:[A.id,B.id]});return}
  if(A===B){assign(ca.total<=cb.total?a:b);how="internal"}
- else if(a.lic!==b.lic){assign(a.lic?b:a);how="licence"}
- else if(mech==="fcfs"){assign(a.launched<b.launched?b:a);how="fcfs"}
- else{assign(ca.total<=cb.total?a:b);how=mech;
-  pay=mech==="vickrey"?cy.total:(cy.total+ck.total)/2;
-  if(W.cos[k.co].cash<pay){ // holder cannot afford the right of way: try the reverse trade, else cheaper party yields unpaid
-   const alt=mech==="vickrey"?ck.total:pay;if(W.cos[y.co].cash>=alt){assign(k);pay=alt}else pay=0}}
+ else if(a.lic!==b.lic&&isFinite((a.lic?cb:ca).total)){assign(a.lic?b:a);how="licence"}
+ else if(mech==="fcfs"&&isFinite((a.launched<b.launched?cb:ca).total)){assign(a.launched<b.launched?b:a);how="fcfs"}
+ else{assign(ca.total<=cb.total?a:b);how=mech==="fcfs"?"forced":mech;
+  if(how!=="forced"){pay=mech==="vickrey"||!isFinite(ck.total)?cy.total*(mech==="split"?1.5:1):(cy.total+ck.total)/2;
+   if(W.cos[k.co].cash<pay){const alt=mech==="vickrey"?ck.total:pay;if(isFinite(ck.total)&&W.cos[y.co].cash>=alt){assign(k);pay=alt}else pay=0}}}
  move(W,y,py);const Y=W.cos[y.co],K=W.cos[k.co];
  if(pay>0){K.cash-=pay;K.paid+=pay;Y.cash+=pay;Y.recv+=pay;W.stats.transfers+=pay}
- Y.yielded++;K.won++;ev.how=how;ev.yielder=y.id;
- ev.cost={y:cy,k:ck,pay};const txt=how==="internal"?`${Y.name} moved one of its own satellites out of a self-conjunction (${Math.abs(py.dv).toFixed(2)} m/s).`
-  :how==="licence"?`${K.name} holds a trajectory licence, so ${Y.name} yielded (${Math.abs(py.dv).toFixed(2)} m/s).`
-  :how==="fcfs"?`${Y.name} yielded to the older satellite of ${K.name} (${Math.abs(py.dv).toFixed(2)} m/s).`
-  :`${K.name} kept its track (bid ${fm(ck.total)}) and paid ${Y.name} ${fm(pay)} to burn ${Math.abs(py.dv).toFixed(2)} m/s (ask ${fm(cy.total)}).`;
+ Y.yielded++;K.won++;ev.how=how;ev.yielder=y.id;ev.cost={y:cy,k:ck,pay};
+ const tb=y.F<0.5?`, ${Math.max(1,Math.round(py.tb/60))} min of electric thrust`:"";
+ const why=!isFinite(ck.total)?`, whose satellite ${ck.why},`:ck.scarce?`, whose satellite is short of fuel,`:"";
+ const txt=how==="internal"?`${Y.name} moved one of its own satellites out of a self-conjunction (${f2(py.dv)} m/s${tb}).`
+  :how==="licence"?`${K.name} holds a trajectory licence, so ${Y.name} yielded (${f2(py.dv)} m/s${tb}).`
+  :how==="fcfs"?`${Y.name} yielded to the older satellite of ${K.name} (${f2(py.dv)} m/s${tb}).`
+  :how==="forced"?`${Y.name} had to yield because ${K.name}'s satellite ${ck.why} (${f2(py.dv)} m/s${tb}).`
+  :`${K.name}${why} kept its track (bid ${fm(ck.total)}) and paid ${Y.name} ${fm(pay)} to burn ${f2(py.dv)} m/s${tb} (ask ${fm(cy.total)}).`;
  log(W,how==="internal"?"internal":"row",txt,{cos:[Y.id,K.id],pay})}
 function screen(W,dt){
  const T=W.t+W.cfg.lookMin*60,F=W.F,C=dt*16+6,grid=new Map(),live=[];
  for(const s of W.sats){if(!s.alive)continue;pv(s,T,F,s.id*6);const o=s.id*6,key=((Math.floor(F[o]/C)+64)*128+Math.floor(F[o+1]/C)+64)*128+Math.floor(F[o+2]/C)+64;
   let cell=grid.get(key);if(!cell)grid.set(key,cell=[]);cell.push(s.id);live.push([s.id,key])}
- const alerts=[];
- for(const[i,key]of live){const o=i*6;
+ const alerts=[],S=W.sats;
+ for(const[i,key]of live){const o=i*6,di=S[i].deb;
   for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){const cell=grid.get(key+dx*16384+dy*128+dz);if(!cell)continue;
-   for(const j of cell){if(j<=i)continue;const q=j*6,rx=F[o]-F[q],ry=F[o+1]-F[q+1],rz=F[o+2]-F[q+2],vx=F[o+3]-F[q+3],vy=F[o+4]-F[q+4],vz=F[o+5]-F[q+5],v2=vx*vx+vy*vy+vz*vz;
+   for(const j of cell){if(j<=i||(di&&S[j].deb))continue;const q=j*6,rx=F[o]-F[q],ry=F[o+1]-F[q+1],rz=F[o+2]-F[q+2],vx=F[o+3]-F[q+3],vy=F[o+4]-F[q+4],vz=F[o+5]-F[q+5],v2=vx*vx+vy*vy+vz*vz;
     const u=-(rx*vx+ry*vy+rz*vz)/v2;if(!(u>=0&&u<dt))continue;const d=Math.hypot(rx+vx*u,ry+vy*u,rz+vz*u);
-    if(d<W.cfg.screenKm){W.stats.screened++;const p=pc(W,d);if(p>=W.cfg.pcThr)alerts.push({a:i,b:j,tc:T+u,miss:d,pc:p,vrel:Math.sqrt(v2)})}}}}
- for(const ev of alerts){W.stats.alerts++;resolve(W,ev);W.pending.push(ev);W.events.unshift(ev);if(W.events.length>60)W.events.length=60}
-}
-function settle(W){ // at TCA, evaluate the miss distance that actually happened with post-maneuver orbits
+    if(d<W.cfg.screenKm){W.stats.screened++;const cl=closest(S[i],S[j],T+u),p=pcOf(W,S[i],S[j],cl);if(p>=W.cfg.pcThr)alerts.push({a:i,b:j,tc:T+u,miss:cl.d,pc:p,vrel:Math.sqrt(v2)})}}}}
+ for(const ev of alerts){W.stats.alerts++;resolve(W,ev);W.pending.push(ev);W.events.unshift(ev);if(W.events.length>60)W.events.length=60}}
+function settle(W){ // at closest approach, score the miss that actually happened with post-burn orbits
  W.pending=W.pending.filter(ev=>{if(ev.tc>W.t)return true;const a=W.sats[ev.a],b=W.sats[ev.b];if(!a.alive||!b.alive)return false;
-  const d=missAt(a,b,ev.tc),p=pc(W,d);ev.final=d;ev.pcf=p;W.stats.risk+=p;W.stats.riskAvoided+=Math.max(0,ev.pc-p);
-  if(d<HBR){a.alive=b.alive=false;W.stats.collisions++;log(W,"collision",`Collision: ${W.cos[a.co].name} and ${W.cos[b.co].name} lost a satellite each at ${(ev.vrel).toFixed(1)} km/s.`,{cos:[a.co,b.co]})}
-  return false})}
-function dragAndKeep(W,dt){for(const s of W.sats){if(!s.alive)continue;const h=s.a-RE;if(h>800)continue;
- const da=s.B*rho(h)*Math.sqrt(MU*1e9*s.a*1e3)*dt/1000; // km lost over dt (circular-orbit decay)
- reepoch(s,W.t);s.a-=da;rates(s);
- if(s.a-RE<180){s.alive=false;W.stats.reentries++;log(W,"info",`${W.cos[s.co].name} lost a satellite to re-entry.`,{cos:[s.co]});continue}
- if(s.nomA-s.a>1.5&&s.prop>0.05){const v=Math.sqrt(MU/s.a);burn(W,s,(s.nomA-s.a)*v/(2*s.a)*1000,"sk")}}}
+  const cl=closest(a,b,ev.tc),p=pcOf(W,a,b,cl);ev.final=cl.d;ev.pcf=p;W.stats.risk+=p;
+  if(cl.d<HBR||W.R()<p*W.cfg.luck){collide(W,a,b,ev)}return false})}
+function lose(W,s){s.alive=false;s.burn=null;if(!s.deb){const co=W.cos[s.co];co.lost++;W.stats.lost++}}
+function collide(W,a,b,ev){W.stats.collisions++;const names=[a,b].map(s=>s.deb?"a debris fragment":W.cos[s.co].name);
+ log(W,"collision",`Collision between ${names[0]} and ${names[1]} at ${ev.vrel.toFixed(1)} km/s. The wreckage is now a debris cloud.`,{cos:[a,b].filter(s=>!s.deb).map(s=>s.co)});
+ breakup(W,[a,b],ev.tc)}
+// NASA standard breakup model (catastrophic collision): N(>Lc) = 0.1 M^0.75 Lc^-1.71, fragments >= 10 cm.
+function breakup(W,objs,t){const R=W.R,N_=()=>{let u=0;while(!u)u=R();return Math.sqrt(-2*Math.log(u))*Math.cos(TAU*R())};
+ const M=objs.reduce((m,s)=>m+(s.deb?1:mass(s)),0),n=Math.min(1500,Math.round(0.1*M**0.75*0.1**-1.71));
+ const X=new Float64Array(6),V=[0,0,0];let px=0,py=0,pz=0;
+ for(const s of objs){pv(s,t,X,0);const m=s.deb?1:mass(s);V[0]+=X[3]*m/M;V[1]+=X[4]*m/M;V[2]+=X[5]*m/M;px=X[0];py=X[1];pz=X[2];lose(W,s)}
+ let made=0;
+ for(let k=0;k<n;k++){const dv=10**(1.9+0.4*N_())/1000,th=Math.acos(2*R()-1),ph=R()*TAU;
+  const st=[px,py,pz,V[0]+dv*Math.sin(th)*Math.cos(ph),V[1]+dv*Math.sin(th)*Math.sin(ph),V[2]+dv*Math.cos(th)];
+  const d={id:W.sats.length,co:-1,deb:true,alive:true,B:2.2*10**(-0.7+0.4*N_()),out:0,soc:1,lit:true,burn:null};setRV(d,st,t);
+  if(d.a*(1-d.e)<RE+120||d.e>=0.9)continue;d.nomA=d.a;W.sats.push(d);made++}
+ W.stats.debris+=made;alloc(W);positions(W,0);return made}
+function breakupRandom(W){const live=W.sats.filter(s=>s.alive&&!s.deb);if(!live.length)return 0;const s=live[Math.floor(W.R()*live.length)],co=W.cos[s.co];
+ const n=breakup(W,[s],W.t);log(W,"collision",`${co.name} lost a satellite to an untracked fragment. ${n} new trackable debris pieces.`,{cos:[co.id]});return n}
+function slow(W,dt){ // drag, station-keeping, end of life (every 60 s)
+ for(const s of W.sats){if(!s.alive)continue;const h=s.a*(1-s.e)-RE;
+  if(h<900){const da=s.B*rho(Math.max(h,100),W.solar)*Math.sqrt(MU*1e9*s.a*1e3)*dt/1000;reepoch(s,W.t);s.a-=da;rates(s)}
+  if(s.a*(1-s.e)-RE<180){lose(W,s);W.stats.reentries++;if(!s.deb)log(W,"info",`${W.cos[s.co].name} lost a satellite to atmospheric re-entry.`,{cos:[s.co]});continue}
+  if(s.deb)continue;const co=W.cos[s.co],Fa=usable(s);
+  if(!s.burn&&s.nomA-s.a>1.5&&Fa>0.5){const v=Math.sqrt(MU/s.a);s.burn={rem:Math.min((s.nomA-s.a)*v/(2*s.a)*1000,Fa-0.2),sign:1,kind:"sk"}}
+  if(!s.burn&&(Fa<0.3||age(W,s)>s.life)){lose(W,s);co.retired++;W.stats.retired++;
+   log(W,"retire",`${co.name} retired a satellite ${age(W,s)>s.life?"at end of design life":`${((s.life-age(W,s))/YEAR).toFixed(1)} years early, out of fuel`}, using its disposal reserve to deorbit.`,{cos:[co.id]})}}}
 function slotAuction(W){ // the registry licenses new conflict-protected trajectories by sealed second-price bid
- const R=rng((W.t|0)^W.cfg.seed),K=W.cfg.slotsPer,tmpS={t0:W.t,w0:0,e:5e-4},buf=new Float64Array(6),LIFE_H=5*365*24,sunRA=sun(msAt(W,W.t)).ra;
+ const R=rng((W.t|0)^W.cfg.seed),K=W.cfg.slotsPer,buf=new Float64Array(6),LIFE_H=5*365*24,sunRA=sun(msAt(W,W.t)).ra,el=W.cfg.minEl*D2R;
  for(let k=0;k<K;k++){
-  const sso=R()<.5,alt=[500,525,550,600,650,700][Math.floor(R()*6)]+Math.floor(R()*5);const s={...tmpS,a:RE+alt,M0:R()*TAU};
+  const sso=R()<.5,alt=[500,525,550,600,650,700][Math.floor(R()*6)]+Math.floor(R()*5),s={t0:W.t,w0:0,e:5e-4,a:RE+alt,M0:R()*TAU};
   s.i=sso?ssoInc(s.a):(30+R()*60)*D2R;s.O0=sso?sunRA+(R()*24-12)*15*D2R:R()*TAU;rates(s);
   const val=W.cos.map(()=>0),bh=W.cos.map(()=>0);
-  for(let t=0;t<86400;t+=240){const tt=W.t+t;pv(s,tt,buf,0);const r=Math.hypot(buf[0],buf[1],buf[2]),la=Math.asin(buf[2]/r),lo=Math.atan2(buf[1],buf[0])-gmst(msAt(W,tt)),el=W.cfg.minEl*D2R,cl=Math.cos(Math.acos(RE/r*Math.cos(el))-el),c=Math.cos(la);
+  for(let t=0;t<DAY;t+=240){const tt=W.t+t;pv(s,tt,buf,0);const r=Math.hypot(buf[0],buf[1],buf[2]),la=Math.asin(buf[2]/r),lo=Math.atan2(buf[1],buf[0])-gmst(msAt(W,tt)),cl=Math.cos(Math.acos(RE/r*Math.cos(el))-el),c=Math.cos(la);
    for(const co of W.cos){if(!isBH(W,co,tt))continue;bh[co.id]++;let h=0;for(const p of co.pts)if(c*Math.cos(lo)*p[0]+c*Math.sin(lo)*p[1]+Math.sin(la)*p[2]>cl)h++;val[co.id]+=h/co.pts.length}}
   const bids=W.cos.map(co=>{const q=bh[co.id]?val[co.id]/bh[co.id]:0,gain=q*(1-co.bhCov/Math.max(co.bhT,1))*co.rate*LIFE_H/3*0.35,v=gain-co.satVal;return{co,v,bid:Math.max(0,Math.min(v,co.cash-co.satVal))}}).filter(b=>b.bid>0).sort((x,y)=>y.bid-x.bid);
   const label=`${alt} km ${sso?"sun-synchronous":(s.i/D2R).toFixed(0)+"° inclined"}`;
   if(!bids.length){log(W,"slot",`No bids for the ${label} trajectory licence.`);continue}
   const win=bids[0],price=bids[1]?bids[1].bid:win.bid*0.2,co=win.co;co.cash-=price+co.satVal;co.slotsWon++;W.stats.slotRev+=price;W.stats.slots++;
-  const mass=co.elec?290:170,ns={id:W.sats.length,co:co.id,a:s.a,e:s.e,i:s.i,O0:s.O0,w0:0,M0:s.M0,t0:W.t,nomA:s.a,dry:mass*.9,prop:mass*.1,isp:co.elec?1500:220,B:2.2*4/mass,launched:W.t,lic:true,out:0,alive:true};
-  rates(ns);grow(W,ns);
-  log(W,"slot",`${co.name} won the ${label} trajectory licence with ${fm(win.bid)}, paying ${fm(price)}${bids[1]?"":" (reserve)"} (${bids.length} bidder${bids.length>1?"s":""}) and launched a satellite into it.`,{cos:[co.id],pay:price})}
-}
-function step(W,dt){W.t+=dt;positions(W);dragAndKeep(W,dt);screen(W,dt);settle(W);
- if(W.t-W.lastCov>=60){coverage(W,W.t-Math.max(W.lastCov,0)||60);W.lastCov=W.t}
+  const ns=makeSat(W,co,R,{a:s.a,e:s.e,i:s.i,O0:s.O0,w0:0,M0:s.M0,t0:W.t},0);ns.lic=true;ns.launched=W.t;ns.age0=-W.t;W.sats.push(ns);alloc(W);
+  log(W,"slot",`${co.name} won the ${label} trajectory licence with ${fm(win.bid)}, paying ${fm(price)}${bids[1]?"":" (reserve)"} (${bids.length} bidder${bids.length>1?"s":""}) and launched a satellite into it.`,{cos:[co.id],pay:price})}}
+function step(W,dt){W.t+=dt;runBurns(W,dt);positions(W,dt);
+ if(W.t-W.lastSlow>=60){slow(W,W.t-W.lastSlow);W.lastSlow=W.t}
+ screen(W,dt);settle(W);
+ if(W.t-W.lastCov>=60){coverage(W,W.t-W.lastCov);W.lastCov=W.t}
  if(W.t>=W.nextSlot){W.nextSlot+=W.cfg.slotEveryH*3600;slotAuction(W)}}
-return{create,step,gmst,sun,dvLeft,isBH,localHour,msAt,MECH,RE,D2R,dest,fm,pc}
+return{create,step,gmst,sun,dvLeft,usable,deorbitDv,skRate,isBH,localHour,msAt,MECH,RE,D2R,YEAR,dest,fm,age,breakupRandom,pv,setRV,closest,pcOf}
 })();
 if(typeof module!=="undefined")module.exports=Sim;
 
@@ -330,7 +430,7 @@ const {D2R,RE,fm}=Sim;
 const cv=$("map"),ctx=cv.getContext("2d"),base=document.createElement("canvas");
 let W,cfg,running=true,acc=0,last=performance.now(),sel=-1,sortK="cash",sortDir=-1,flashes=[],seenEv=new WeakSet(),dirty=true;
 const col=(co,a=1)=>`hsla(${co.hue},72%,62%,${a})`;
-function readCfg(){return{seed:+$("seed").value|0,nCo:+$("nCo").value,fleet:+$("fleet").value,mech:$("mech").value,pcThr:+$("pcThr").value,sigma:+$("sigma").value,lookMin:+$("lookMin").value,outageMin:+$("outageMin").value,minEl:+$("minEl").value,screenKm:5,slotEveryH:6,slotsPer:3}}
+function readCfg(){return{seed:+$("seed").value|0,nCo:+$("nCo").value,fleet:+$("fleet").value,mech:$("mech").value,pcThr:+$("pcThr").value,track:$("track").value,lookMin:+$("lookMin").value,solar:$("solar").value,scarcity:$("scarcity").value,outageMin:10,minEl:+$("minEl").value,screenKm:5,slotEveryH:6,slotsPer:3,luck:1}}
 function world(){cfg=readCfg();const now=new Date();now.setUTCMinutes(0,0,0);cfg.epochMs=now.getTime();W=Sim.create(cfg);sel=-1;flashes=[];regions();dirty=true;ui()}
 function regions(){for(const co of W.cos){co.ring=[];for(let k=0;k<=48;k++){const[a,b]=Sim.dest(co.lat,co.lon,k/48*2*Math.PI,co.radius/RE);co.ring.push([a,b])}}}
 // ---------- map ----------
@@ -355,7 +455,9 @@ function draw(){
  // selected footprints
  if(sel>=0){ctx.strokeStyle=col(W.cos[sel],.45);ctx.lineWidth=1;for(const st of W.sats){if(st.co!==sel||!st.alive)continue;const lam=Math.acos(W.cosL[st.id]),pts=[];for(let k=0;k<=24;k++)pts.push(Sim.dest(W.lat[st.id],W.lon[st.id],k/24*2*Math.PI,lam));ring(pts);ctx.stroke()}}
  // satellites
- for(const st of W.sats){if(!st.alive)continue;const co=W.cos[st.co],x=X(W.lon[st.id]),y=Y(W.lat[st.id]),dim=sel>=0&&st.co!==sel;
+ ctx.fillStyle="rgba(200,205,210,.55)";for(const st of W.sats){if(st.alive&&st.deb)ctx.fillRect(X(W.lon[st.id])-.6,Y(W.lat[st.id])-.6,1.3,1.3)}
+ for(const st of W.sats){if(!st.alive||st.deb)continue;const co=W.cos[st.co],x=X(W.lon[st.id]),y=Y(W.lat[st.id]),dim=sel>=0&&st.co!==sel;
+  if(st.thrust&&!dim){ctx.strokeStyle="#ff5a3c";ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,3.5,0,7);ctx.stroke()}
   ctx.fillStyle=col(co,dim?.25:st.out>W.t?.45:1);const r=sel===st.co?2.6:1.7;ctx.fillRect(x-r/2*1.2,y-r/2*1.2,r*1.2,r*1.2);
   if(st.lic){ctx.strokeStyle="#ffd166";ctx.lineWidth=1.2;ctx.beginPath();ctx.arc(x,y,4,0,7);ctx.stroke()}}
  // conjunction flashes
@@ -369,21 +471,22 @@ function draw(){
 }
 // ---------- panels ----------
 const hhmm=h=>String(Math.floor(h)).padStart(2,"0")+":"+String(Math.floor(h%1*60)).padStart(2,"0");
-function rowsData(){const n=W.cos.map(()=>({sats:0,lic:0}));for(const s of W.sats)if(s.alive){n[s.co].sats++;if(s.lic)n[s.co].lic++}
- return W.cos.map(co=>({co,name:co.name,hub:co.hub,sats:n[co.id].sats,lic:n[co.id].lic,lt:Sim.localHour(W,co,W.t),on:Sim.isBH(W,co,W.t),bh:co.bhT?co.bhCov/co.bhT:co.cov,cash:co.cash,net:co.recv-co.paid,dv:co.dv}))}
+function shortOf(s){const Lr=Math.max(s.life-Sim.age(W,s),86400)/86400;return Sim.usable(s)-Sim.skRate(W,s)*Lr<1}
+function rowsData(){const n=W.cos.map(()=>({sats:0,lic:0,short:0}));for(const s of W.sats)if(s.alive&&!s.deb){n[s.co].sats++;if(s.lic)n[s.co].lic++;if(shortOf(s))n[s.co].short++}
+ return W.cos.map(co=>({co,name:co.name,hub:co.hub,sats:n[co.id].sats,lic:n[co.id].lic,lt:Sim.localHour(W,co,W.t),on:Sim.isBH(W,co,W.t),bh:co.bhT?co.bhCov/co.bhT:co.cov,cash:co.cash,net:co.recv-co.paid,dv:co.dv,short:n[co.id].sats?n[co.id].short/n[co.id].sats:0,nShort:n[co.id].short}))}
 function ui(){
- const st=W.stats,alive=W.sats.filter(s=>s.alive).length,days=Math.max(W.t/86400,1/24);
- const S=[["Satellites",alive.toLocaleString()],["Conjunction alerts",st.alerts],["Avoidance burns",st.maneuvers],["Avoidance Δv",st.dv.toFixed(1)+" m/s"],["Reboost Δv",st.dvSK.toFixed(0)+" m/s"],["Collision risk left",(st.risk).toExponential(1),"hot"],["Paid for right of way",fm(st.transfers)],["Licences sold",st.slots+" · "+fm(st.slotRev)]];
+ const st=W.stats,alive=W.sats.filter(s=>s.alive&&!s.deb).length,deb=W.sats.filter(s=>s.alive&&s.deb).length,days=Math.max(W.t/86400,1/24);
+ const S=[["Satellites",alive.toLocaleString()],["Conjunction alerts",st.alerts],["Avoidance burns",st.maneuvers],["Avoidance Δv",st.dv.toFixed(1)+" m/s"],["Reboost Δv",st.dvSK.toFixed(0)+" m/s"],["Collision risk left",(st.risk).toExponential(1),"hot"],["Paid for right of way",fm(st.transfers)],["Licences sold",st.slots+" · "+fm(st.slotRev)],["Retired early or lost",st.lost],["Conflicts nobody could dodge",st.stuck,st.stuck?"hot":""],["Tracked debris",deb.toLocaleString()],["Collisions",st.collisions,st.collisions?"hot":""]];
  $("stats").innerHTML=S.map(([k,v,c])=>`<div class="${c||""}"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("");
- $("feed").innerHTML=W.feed.slice(0,80).map(f=>{const d=new Date(Sim.msAt(W,f.t));const tag={row:"Auction",slot:"Licence",internal:"In-house",both:"Uncoordinated",collision:"Collision",info:"Note"}[f.type]||"Note";
+ $("feed").innerHTML=W.feed.slice(0,80).map(f=>{const d=new Date(Sim.msAt(W,f.t));const tag={row:"Auction",slot:"Licence",internal:"In-house",both:"Uncoordinated",collision:"Collision",debris:"Debris",stuck:"No fuel",retire:"Retired",info:"Note"}[f.type]||"Note";
   return`<li><time>${d.toISOString().slice(11,16)}</time><div><span class="tag t-${f.type}">${tag}</span>${esc(f.text)}</div></li>`}).join("");
  const R=rowsData().sort((a,b)=>{const x=a[sortK],y=b[sortK];return(typeof x==="string"?x.localeCompare(y):x-y)*sortDir});
- $("tab").tBodies[0].innerHTML=R.map(r=>`<tr data-id="${r.co.id}" class="${r.co.id===sel?"sel":""}"><td style="white-space:nowrap"><span class="sw" style="background:${col(r.co)}"></span>${esc(r.name)}</td><td>${esc(r.hub)}</td><td class="n">${r.sats}${r.lic?` (${r.lic}★)`:""}</td><td class="n ${r.on?"on":""}">${hhmm(r.lt)}${r.on?" ●":""}</td><td class="n">${(r.bh*100).toFixed(0)}%</td><td class="n">${fm(Math.max(r.cash,0))}</td><td class="n ${r.net>0?"pos":r.net<0?"neg":""}">${r.net?(r.net>0?"+":"−")+fm(Math.abs(r.net)):"—"}</td><td class="n">${r.dv.toFixed(2)} m/s</td></tr>`).join("");
+ $("tab").tBodies[0].innerHTML=R.map(r=>`<tr data-id="${r.co.id}" class="${r.co.id===sel?"sel":""}"><td style="white-space:nowrap"><span class="sw" style="background:${col(r.co)}"></span>${esc(r.name)}</td><td>${esc(r.hub)}</td><td class="n">${r.sats}${r.lic?` (${r.lic}★)`:""}</td><td class="n ${r.on?"on":""}">${hhmm(r.lt)}${r.on?" ●":""}</td><td class="n">${(r.bh*100).toFixed(0)}%</td><td class="n">${fm(Math.max(r.cash,0))}</td><td class="n ${r.net>0?"pos":r.net<0?"neg":""}">${r.net?(r.net>0?"+":"−")+fm(Math.abs(r.net)):"—"}</td><td class="n">${r.dv.toFixed(2)} m/s</td><td class="n ${r.short>.3?"neg":""}">${r.nShort} (${(r.short*100).toFixed(0)}%)</td></tr>`).join("");
  selCard()}
 function selCard(){const el=$("selcard");if(sel<0){el.innerHTML=`<p class="small">Click a company on the map or in the table to see its fleet and follow its footprints.</p>`;return}
- const co=W.cos[sel],mine=W.sats.filter(s=>s.co===sel&&s.alive),incs=[...new Set(mine.map(s=>(s.i/D2R).toFixed(1)))].slice(0,4),alts=[...new Set(mine.map(s=>Math.round(s.nomA-RE)))].slice(0,4);
- const fuel=mine.length?mine.reduce((a,s)=>a+Sim.dvLeft(s),0)/mine.length:0;
- const L=[["Hub",`${co.hub} (UTC${co.tz>=0?"+":""}${co.tz})`],["Local time",hhmm(Sim.localHour(W,co,W.t))+(Sim.isBH(W,co,W.t)?" · working hours":"")],["Fleet",`${mine.length} sats at ${alts.join(", ")} km, ${incs.join("°, ")}°`],["Thrusters",co.elec?"Hall effect, Isp 1,500 s":"Chemical, Isp 220 s"],["Avg Δv left",fuel.toFixed(0)+" m/s"],["Coverage now",(co.cov*100).toFixed(0)+"% of region"],["Revenue at full 9–5 coverage",fm(co.rate)+"/h"],["Satellite value",fm(co.satVal)],["Ops fee per burn",fm(co.ops)],["Cash",fm(co.cash)+" (started "+fm(co.cash0)+")"],["Won / yielded",`${co.won} / ${co.yielded}`]];
+ const co=W.cos[sel],mine=W.sats.filter(s=>s.co===sel&&s.alive&&!s.deb),incs=[...new Set(mine.map(s=>(s.i/D2R).toFixed(1)))].slice(0,4),alts=[...new Set(mine.map(s=>Math.round(s.nomA-RE)))].slice(0,4);
+ const avg=f=>mine.length?mine.reduce((a,s)=>a+f(s),0)/mine.length:0,fuel=avg(s=>Math.max(0,Sim.usable(s))),soc=avg(s=>s.soc),ages=avg(s=>Sim.age(W,s)/Sim.YEAR),short=mine.filter(shortOf).length;
+ const L=[["Hub",`${co.hub} (UTC${co.tz>=0?"+":""}${co.tz})`],["Local time",hhmm(Sim.localHour(W,co,W.t))+(Sim.isBH(W,co,W.t)?" · working hours":"")],["Fleet",`${mine.length} sats at ${alts.join(", ")} km, ${incs.join("°, ")}°`],["Thrusters",co.elec?"Hall effect, Isp 1,500 s":"Chemical, Isp 220 s"],["Avg fuel above disposal reserve",fuel.toFixed(1)+" m/s"],["Satellites short of fuel",`${short} of ${mine.length}`],["Avg age",ages.toFixed(1)+" years"],["Avg battery charge",(soc*100).toFixed(0)+"%"],["Coverage now",(co.cov*100).toFixed(0)+"% of region"],["Revenue at full 9–5 coverage",fm(co.rate)+"/h"],["Satellite value",fm(co.satVal)],["Ops fee per burn",fm(co.ops)],["Cash",fm(co.cash)+" (started "+fm(co.cash0)+")"],["Won / yielded",`${co.won} / ${co.yielded}`]];
  el.innerHTML=`<h3 style="margin-top:0"><span class="sw" style="background:${col(co)}"></span>${esc(co.name)}</h3>`+L.map(([k,v])=>`<div class="row" style="justify-content:space-between;font-size:14px;border-bottom:1px solid var(--line);padding:3px 0"><span style="color:var(--mut)">${esc(k)}</span><span style="text-align:right">${esc(v)}</span></div>`).join("")+`<button id="unsel" style="margin-top:10px;width:100%">Show all companies</button>`;
  $("unsel").onclick=()=>{sel=-1;ui()}}
 // ---------- loop ----------
@@ -394,18 +497,20 @@ function frame(now){const real=Math.min(.1,(now-last)/1000);last=now;
  draw();if(now-lastUi>600){ui();lastUi=now}requestAnimationFrame(frame)}
 // ---------- events ----------
 $("play").onclick=()=>{running=!running;$("play").textContent=running?"Pause":"Play"};
-for(const id of["mech","pcThr","sigma","lookMin","outageMin"])$(id).addEventListener("change",()=>{const c=readCfg();W.cfg[id]=c[id];if(id==="mech"){W.feed.unshift({t:W.t,type:"info",text:"Conflict rule switched to: "+Sim.MECH[c.mech]+"."})}ui();save()});
-for(const id of["nCo","fleet","minEl"])$(id).addEventListener("change",()=>{world();save()});
+for(const id of["mech","pcThr","track","lookMin"])$(id).addEventListener("change",()=>{const c=readCfg();W.cfg[id]=c[id];if(id==="lookMin")W.pending.length=W.pending.length;if(id==="mech"){W.feed.unshift({t:W.t,type:"info",text:"Conflict rule switched to: "+Sim.MECH[c.mech]+"."})}ui();save()});
+$("solar").addEventListener("change",()=>{W.cfg.solar=$("solar").value;W.solar={low:.35,moderate:1,high:2.8}[W.cfg.solar];save()});
+$("boom").onclick=()=>{Sim.breakupRandom(W);ui()};
+for(const id of["nCo","fleet","minEl","scarcity"])$(id).addEventListener("change",()=>{world();save()});
 $("regen").onclick=()=>{world();save()};
 $("rand").onclick=()=>{$("seed").value=Math.floor(Math.random()*1e6);world();save()};
 $("tab").tHead.onclick=e=>{const k=e.target.closest("th")?.dataset.k;if(!k)return;sortDir=k===sortK?-sortDir:(k==="name"||k==="hub"?1:-1);sortK=k;ui()};
 $("tab").tBodies[0].onclick=e=>{const tr=e.target.closest("tr");if(!tr)return;sel=+tr.dataset.id;ui();$("mapbox").scrollIntoView({behavior:"smooth",block:"nearest"})};
 function nearest(ev){const r=cv.getBoundingClientRect(),mx=ev.clientX-r.left,my=ev.clientY-r.top;let best=null,bd=14;
- for(const s of W.sats){if(!s.alive)continue;const d=Math.hypot(X(W.lon[s.id])-mx,Y(W.lat[s.id])-my);if(d<bd){bd=d;best={sat:s}}}
+ for(const s of W.sats){if(!s.alive||s.deb)continue;const d=Math.hypot(X(W.lon[s.id])-mx,Y(W.lat[s.id])-my);if(d<bd){bd=d;best={sat:s}}}
  if(!best){bd=30;for(const co of W.cos){const d=Math.hypot(X(co.lon)-mx,Y(co.lat)-my);if(d<bd){bd=d;best={co}}}}return{best,mx,my}}
 cv.addEventListener("click",ev=>{const{best}=nearest(ev);sel=best?(best.sat?best.sat.co:best.co.id):-1;ui()});
 cv.addEventListener("mousemove",ev=>{const{best,mx,my}=nearest(ev),tip=$("tip");if(!best){tip.style.display="none";return}
- let h;if(best.sat){const s=best.sat,co=W.cos[s.co];h=`<b>${esc(co.name)}</b><br>Alt ${(Math.hypot(W.P[s.id*6],W.P[s.id*6+1],W.P[s.id*6+2])-RE).toFixed(0)} km · inc ${(s.i/D2R).toFixed(1)}°<br>Δv left ${Sim.dvLeft(s).toFixed(0)} m/s${s.lic?"<br>Licensed trajectory":""}${s.out>W.t?"<br>Maneuvering, payload off":""}`}
+ let h;if(best.sat){const s=best.sat,co=W.cos[s.co];h=`<b>${esc(co.name)}</b><br>Alt ${(Math.hypot(W.P[s.id*6],W.P[s.id*6+1],W.P[s.id*6+2])-RE).toFixed(0)} km · inc ${(s.i/D2R).toFixed(1)}°<br>Fuel ${Math.max(0,Sim.usable(s)).toFixed(1)} m/s above a ${Sim.deorbitDv(s.a).toFixed(0)} m/s disposal reserve${shortOf(s)?" (short)":""}<br>Age ${(Sim.age(W,s)/Sim.YEAR).toFixed(1)} of ${(s.life/Sim.YEAR).toFixed(1)} years · battery ${(s.soc*100).toFixed(0)}%${s.lit?"":" · in eclipse"}${s.lic?"<br>Licensed trajectory":""}${s.burn?`<br>Burning, ${s.burn.rem.toFixed(2)} m/s to go`:""}`}
  else{const co=best.co;h=`<b>${esc(co.name)}</b><br>${esc(co.hub)} · ${hhmm(Sim.localHour(W,co,W.t))} local<br>Coverage now ${(co.cov*100).toFixed(0)}%`}
  tip.innerHTML=h;tip.style.display="block";tip.style.left=Math.min(mx+12,cv.clientWidth-200)+"px";tip.style.top=(my+12)+"px"});
 cv.addEventListener("mouseleave",()=>$("tip").style.display="none");
@@ -416,18 +521,18 @@ $("cmp").onclick=()=>{if(wk)wk.terminate();const c=readCfg();c.epochMs=W.cfg.epo
  const src=$("eng").textContent+`;onmessage=e=>{const c=e.data,mechs=["vickrey","split","fcfs","both","none"],out=[];
   for(let m=0;m<mechs.length;m++){const W=Sim.create(Object.assign({},c,{mech:mechs[m]}));const N=4320;
    for(let i=0;i<N;i++){Sim.step(W,20);if(i%216===0)postMessage({p:(m+i/N)/mechs.length})}
-   const bh=W.cos.filter(x=>x.bhT).map(x=>x.bhCov/x.bhT);out.push({mech:mechs[m],risk:W.stats.risk,dv:W.stats.dv,man:W.stats.maneuvers,alerts:W.stats.alerts,pay:W.stats.transfers,cov:bh.reduce((a,b)=>a+b,0)/bh.length,col:W.stats.collisions,
+   const bh=W.cos.filter(x=>x.bhT).map(x=>x.bhCov/x.bhT);out.push({mech:mechs[m],lost:W.stats.lost,stuck:W.stats.stuck,risk:W.stats.risk,dv:W.stats.dv,man:W.stats.maneuvers,alerts:W.stats.alerts,pay:W.stats.transfers,cov:bh.reduce((a,b)=>a+b,0)/bh.length,col:W.stats.collisions,
     burden:(()=>{const y=W.cos.map(x=>x.dv);const tot=y.reduce((a,b)=>a+b,0)||1;return Math.max(...y)/tot})()})}
   postMessage({done:out})}`;
  wk=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));$("cmpmsg").textContent="Running five simulated days…";$("prog").firstElementChild.style.width="0";
  wk.onmessage=e=>{if(e.data.p!==undefined){$("prog").firstElementChild.style.width=(e.data.p*100).toFixed(0)+"%";return}$("prog").firstElementChild.style.width="100%";$("cmpmsg").textContent="Seed "+c.seed+", "+W.cos.length+" companies, Pc threshold "+c.pcThr+".";showCmp(e.data.done);wk.terminate();wk=null};
  wk.onerror=()=>{$("cmpmsg").textContent="The comparison could not run in this browser."};wk.postMessage(c)};
-function showCmp(out){const M=[["Collision probability left after one day","risk",v=>v.toExponential(1),"Lower is safer"],["Avoidance Δv spent","dv",v=>v.toFixed(1)+" m/s","Fuel burned dodging"],["Avoidance burns","man",v=>v,"Payload outages"],["Money paid for right of way","pay",v=>fm(v),"Transfers between companies"],["Average 9–5 coverage","cov",v=>(v*100).toFixed(1)+"%","Across companies"]];
+function showCmp(out){const M=[["Collision probability left after one day","risk",v=>v.toExponential(1),"Lower is safer"],["Avoidance Δv spent","dv",v=>v.toFixed(1)+" m/s","Fuel burned dodging"],["Avoidance burns","man",v=>v,"Payload outages"],["Money paid for right of way","pay",v=>fm(v),"Transfers between companies"],["Average 9–5 coverage","cov",v=>(v*100).toFixed(1)+"%","Across companies"],["Conflicts nobody could dodge","stuck",v=>v,"Both sides out of fuel or time"]];
  $("cmpout").innerHTML=M.map(([t,k,f,sub])=>{const mx=Math.max(...out.map(o=>o[k]))||1;return`<div class="metric"><h3>${t} <span class="small">· ${sub}</span></h3><div class="bars">`+out.map(o=>`<div class="bar"><div class="lab">${esc(Sim.MECH[o.mech])}</div><div class="lab"><i style="width:${(o[k]/mx*100).toFixed(1)}%"></i><span>${f(o[k])}</span></div></div>`).join("")+`</div></div>`}).join("")}
 // ---------- remember settings across reloads ----------
 const hot=window.claude&&window.claude.hot;
 function save(){}
-function start(d){const c=d&&d.cfg;if(c)for(const k of["seed","nCo","fleet","mech","pcThr","sigma","lookMin","outageMin","minEl"])if(c[k]!==undefined&&$(k)){$(k).value=String(c[k])}
+function start(d){const c=d&&d.cfg;if(c)for(const k of["seed","nCo","fleet","mech","pcThr","track","lookMin","solar","scarcity","minEl"])if(c[k]!==undefined&&$(k)){$(k).value=String(c[k])}
  try{const L=JSON.parse(localStorage.getItem("orbmarket")||"null");if(!c&&L)for(const k in L)if($(k))$(k).value=String(L[k])}catch(e){}
  world();resize();requestAnimationFrame(t=>{last=t;frame(t)})}
 save=function(){const c=readCfg();try{localStorage.setItem("orbmarket",JSON.stringify(c))}catch(e){}};
