@@ -6,6 +6,36 @@ A browser simulation of satellite companies around the world competing for 9-to-
 
 Or open `index.html` locally in a browser. It is a single self-contained page (no server, no build needed to run).
 
+## Globe visualization (for websites)
+
+**Live page:** https://michaelplastics.github.io/satellite-market/globe/
+
+A separate, lighter page: a 3D globe whose city lights follow the real time of day (they come on at dusk and thin out after midnight, local solar time) and population (GeoNames places of 2,000+ people, ~82,000 of them), with a few dozen satellites tracing their orbits. It runs a time-lapse (600× by default) starting from the current time.
+
+**Embed (Squarespace or any site):** add a Code Block (or an Embed block's code option) with
+
+```html
+<iframe src="https://michaelplastics.github.io/satellite-market/globe/?bg=transparent"
+        style="width:100%;height:520px;border:0;display:block" loading="lazy" title="City lights and satellites"></iframe>
+```
+
+Inside an iframe the controls are hidden, the mouse wheel and vertical swipes scroll the host page, and drawing stops while the block is off screen. URL options:
+
+| option | default | meaning |
+|---|---|---|
+| `bg=transparent` | off | no starfield or background, so the section colour shows through |
+| `speed` | 600 | simulated seconds per real second (1 = live) |
+| `sats` | 36 | number of satellites (0–120 on the slider) |
+| `scale` | 0.31 | globe radius as a fraction of the block's smaller side |
+| `x`, `y` | 0.5 | globe centre as a fraction of the block (e.g. `x=0.7` for a right-aligned hero) |
+| `view`, `pitch` | -98, 22 | camera longitude from the Sun and latitude, degrees |
+| `exag` | 2.2 | orbit altitude exaggeration |
+| `trail` | 0.32 | trail length, fraction of an orbit |
+| `ui`, `interactive`, `zoom` | auto | `ui=1` shows controls in an embed; `interactive=0` disables dragging |
+| `t` | now | start time, ISO (e.g. `t=2026-12-21T20:00Z`) |
+
+Source: `src/globe.html` and `src/cities.b64` (built by `tools/globe-cities.js` from the `all-the-cities` npm package), assembled into `globe/index.html` by `tools/build.py`.
+
 ## What's simulated
 
 - **Companies and markets**: randomly generated companies headquartered at 21 real space-industry hubs. Each serves a real market (its home country, or for large fleets its region: North, Central and South America, Europe, Africa, Middle East, Russia, Central, South, East and Southeast Asia, Oceania; from Natural Earth borders) sampled with 32–55 points, each with its own local time zone. Revenue comes from covering points during their local 9 to 5.

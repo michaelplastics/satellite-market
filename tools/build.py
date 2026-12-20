@@ -6,3 +6,9 @@ page = (src / "page.html").read_text()
 page = page.replace("/*ENGINE*/", (src / "engine.js").read_text()).replace("__LAND__", (src / "land.json").read_text()).replace("__MARKETS__", (src / "markets.json").read_text())
 (root / "index.html").write_text(page)
 print("wrote", root / "index.html", len(page), "bytes")
+
+# Globe visualization: src/globe.html + land outlines + packed cities -> globe/index.html
+globe = (src / "globe.html").read_text().replace("__LAND__", (src / "land.json").read_text()).replace("__CITIES__", (src / "cities.b64").read_text().strip())
+(root / "globe").mkdir(exist_ok=True)
+(root / "globe" / "index.html").write_text(globe)
+print("wrote", root / "globe" / "index.html", len(globe), "bytes")

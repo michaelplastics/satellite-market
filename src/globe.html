@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night lights and satellites</title>
+<meta name="description" content="A globe whose city lights follow the time of day and population density, with satellites tracing their orbits.">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#02040a;color:#cfd8e6;font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  body.transparent{background:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #sky{touch-action:none;cursor:grab}
+  #sky.drag{cursor:grabbing}
+  #fx{pointer-events:none}
+  #hud{position:fixed;left:16px;bottom:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-radius:12px;
+       background:rgba(10,16,28,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(140,170,220,.14);
+       transition:opacity .6s;user-select:none;max-width:calc(100vw - 32px);box-sizing:border-box}
+  #hud.idle{opacity:.18}
+  #hud .clock{font-variant-numeric:tabular-nums;letter-spacing:.02em;min-width:12.5em;color:#e8eef8}
+  #hud .clock small{color:#8fa1bb}
+  #hud .grp{display:flex;gap:2px;background:rgba(255,255,255,.04);border-radius:8px;padding:2px}
+  #hud button{font:inherit;color:#aebbd0;background:none;border:0;border-radius:6px;padding:3px 8px;cursor:pointer}
+  #hud button:hover{color:#fff;background:rgba(255,255,255,.06)}
+  #hud button.on{color:#0b1220;background:#ffd28a}
+  #hud label{display:flex;align-items:center;gap:6px;color:#8fa1bb}
+  #hud input[type=range]{width:90px;accent-color:#ffd28a}
+  #hud .n{color:#e8eef8;font-variant-numeric:tabular-nums;min-width:1.6em}
+  #loading{position:fixed;inset:0;display:grid;place-items:center;color:#6f7f99;letter-spacing:.08em;font-size:12px;text-transform:uppercase;pointer-events:none;transition:opacity .8s}
+  #nogl{position:fixed;inset:0;display:none;place-items:center;color:#8fa1bb}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<canvas id="fx"></canvas>
+<div id="loading">Lighting cities…</div>
+<div id="nogl">This visualization needs WebGL.</div>
+<div id="hud">
+  <div class="clock" id="clock">–</div>
+  <div class="grp" id="speeds">
+    <button data-s="1" title="Real time">Live</button>
+    <button data-s="60" title="1 minute per second">60×</button>
+    <button data-s="600" title="10 minutes per second">600×</button>
+    <button data-s="3600" title="1 hour per second">3600×</button>
+  </div>
+  <button id="pause" title="Pause (space)">❚❚</button>
+  <label title="Number of satellites">Satellites <input id="nsat" type="range" min="0" max="120" step="1"><span class="n" id="nsatv"></span></label>
+  <button id="now" title="Jump back to the current time">Now</button>
+</div>
+<script>
+"use strict";
+const LAND = __LAND__;
+const CITIES_B64 = "__CITIES__";
+
+// ---------- options (URL parameters, so the page can be embedded with an <iframe>) ----------
+const Q = new URLSearchParams(location.search);
+const num = (k, d) => (Q.has(k) && isFinite(+Q.get(k)) ? +Q.get(k) : d);
+let EMBED = false; try { EMBED = window.self !== window.top; } catch (e) { EMBED = true; }
+const OPT = {
+  speed: num("speed", 600),        // simulated seconds per real second
+  sats: num("sats", 36),           // number of satellites
+  exag: num("exag", 2.2),          // altitude exaggeration so low orbits read at website scale
+  trail: num("trail", 0.32),       // trail length as a fraction of one orbit
+  scale: num("scale", 0.31),       // globe radius as a fraction of the smaller window side
+  x: num("x", 0.5), y: num("y", 0.5), // globe centre as a fraction of the window
+  pitch: num("pitch", 22),         // camera latitude, degrees
+  view: num("view", -98),          // camera longitude relative to the Sun, degrees (negative: Sun on the right)
+  seed: num("seed", 7),
+  // inside an iframe (e.g. a Squarespace block) the controls are off unless ?ui=1, and the wheel
+  // and vertical swipes scroll the host page instead of zooming the globe
+  ui: Q.has("ui") ? Q.get("ui") !== "0" : !EMBED,
+  zoom: Q.has("zoom") ? Q.get("zoom") !== "0" : !EMBED,
+  interactive: Q.get("interactive") !== "0",
+  transparent: Q.get("bg") === "transparent",
+  start: Q.get("t") ? Date.parse(Q.get("t")) : NaN, // ISO start time; default now
+};
+if (OPT.transparent) { document.body.classList.add("transparent"); document.documentElement.style.background = "transparent"; }
+if (!OPT.ui) document.getElementById("hud").style.display = "none";
+
+// ---------- astronomy (same formulas as the market simulator's engine) ----------
+const D2R = Math.PI / 180, TAU = 2 * Math.PI, RE = 6378.137, MU = 398600.4418, J2 = 1.08262668e-3;
+const jd = ms => ms / 86400000 + 2440587.5;
+const gmst = ms => { const d = jd(ms) - 2451545; return ((280.46061837 + 360.98564736629 * d) % 360 + 360) % 360 * D2R; };
+function sun(ms) {
+  const n = jd(ms) - 2451545, L = (280.46 + 0.9856474 * n) * D2R, g = (357.528 + 0.9856003 * n) * D2R;
+  const lam = L + (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * D2R, eps = (23.439 - 4e-7 * n) * D2R;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  return { ra, dec, u: [Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)] };
+}
+const rng = seed => { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+
+// ---------- WebGL setup ----------
+const sky = document.getElementById("sky"), fx = document.getElementById("fx");
+const gl = sky.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false });
+if (!gl) { document.getElementById("nogl").style.display = "grid"; document.getElementById("loading").style.display = "none"; throw new Error("no webgl"); }
+const ctx = fx.getContext("2d");
+
+const VS = `attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
+const FS = `
+precision highp float;
+uniform vec2 uRes, uC;
+uniform float uF, uDist, uGmst, uUtcH, uTrans;
+uniform mat3 uView;          // camera -> world (inertial, z = north)
+uniform vec3 uSun;           // unit vector to the Sun, inertial
+uniform sampler2D uLand, uLights;
+const float PI = 3.14159265359;
+
+float hash(vec3 p){ p = fract(p*0.3183099+0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+
+// How many lights are on, by local solar hour: full in the evening, thinning out after midnight,
+// a small rise before dawn as people get up.
+float activity(float h){
+  h = mod(h - 12.0, 24.0) + 12.0;                       // 12 .. 36 (36 = noon next day)
+  float evening = smoothstep(16.0, 19.5, h) * (1.0 - smoothstep(21.5, 27.0, h));
+  float morning = smoothstep(28.6, 30.0, h) * (1.0 - smoothstep(30.5, 32.0, h));
+  return 0.38 + 0.62*evening + 0.28*morning;
+}
+
+void main(){
+  vec2 p = (gl_FragCoord.xy - uC) / uF;
+  vec3 ro = vec3(0.0, 0.0, uDist);
+  vec3 rd = normalize(vec3(p, -1.0));
+  float b = dot(ro, rd), c = dot(ro, ro) - 1.0, disc = b*b - c;
+  vec3 rdw = uView * rd;
+  vec3 col = vec3(0.0); float alpha = 0.0;
+
+  // closest approach of the ray to the Earth's centre, for the atmosphere halo
+  vec3 cp = ro - b*rd; float dmin = length(cp);
+  vec3 cpw = normalize(uView * cp);
+  float sunAtCp = dot(cpw, uSun);
+
+  if (disc > 0.0) {
+    float t = -b - sqrt(disc);
+    vec3 n = ro + t*rd;                 // camera frame
+    vec3 nw = uView * n;                // inertial frame
+    float lon = atan(nw.y, nw.x) - uGmst;
+    float lat = asin(clamp(nw.z, -1.0, 1.0));
+    vec2 uv = vec2(fract(lon/(2.0*PI) + 0.5), 0.5 - lat/PI);
+
+    float sd = dot(nw, uSun);           // cosine of the Sun's zenith angle
+    float land = texture2D(uLand, uv).r;
+    float landSoft = texture2D(uLand, uv, 2.5).r;
+    float coast = clamp(abs(land - landSoft)*2.2, 0.0, 1.0);
+    float ice = smoothstep(0.80, 0.93, abs(nw.z)) * land;
+
+    // day side
+    float day = smoothstep(-0.12, 0.55, sd);
+    vec3 ocean = mix(vec3(0.020, 0.055, 0.125), vec3(0.035, 0.105, 0.215), smoothstep(0.0, 1.0, sd));
+    vec3 ground = mix(vec3(0.115, 0.145, 0.155), vec3(0.20, 0.215, 0.205), smoothstep(0.2, 1.0, sd));
+    ground = mix(ground, vec3(0.55, 0.62, 0.70), ice);
+    vec3 surf = mix(ocean, ground, land) * day;
+    // night side base, so the continents stay readable
+    vec3 nightBase = mix(vec3(0.006, 0.012, 0.028), vec3(0.016, 0.022, 0.036), land) + vec3(0.03, 0.06, 0.11)*coast*0.35;
+    surf += nightBase * (1.0 - day);
+
+    // sun glint on water
+    vec3 vw = -rdw;
+    float rv = max(dot(reflect(-uSun, nw), vw), 0.0);
+    float spec = pow(rv, 160.0) * 0.45 + pow(rv, 14.0) * 0.06;
+    surf += vec3(1.0, 0.86, 0.66) * spec * (1.0 - land) * smoothstep(0.0, 0.2, sd);
+
+    // twilight band
+    float tw = exp(-pow((sd + 0.02) * 14.0, 2.0));
+    surf += vec3(0.50, 0.24, 0.10) * tw * 0.10 * (0.4 + 0.6*land);
+
+    // city lights: four layers that switch off one by one as the night gets later
+    float night = smoothstep(0.06, -0.12, sd);
+    float a = activity(uUtcH + degrees(lon)/15.0);
+    vec4 on = vec4(1.0, smoothstep(0.42, 0.55, a), smoothstep(0.62, 0.75, a), smoothstep(0.80, 0.92, a));
+    vec4 L = texture2D(uLights, uv);           L *= L;
+    vec4 G = texture2D(uLights, uv, 3.2);      G *= G;
+    vec4 G2 = texture2D(uLights, uv, 5.5);     G2 *= G2;
+    float li = dot(L, on), gw = dot(G, on), gw2 = dot(G2, on);
+    float bright = 0.55 + 0.45*a;
+    vec3 warm = mix(vec3(1.0, 0.55, 0.20), vec3(1.0, 0.86, 0.62), clamp(li*1.4, 0.0, 1.0));
+    vec3 lights = warm * (li*3.0 + gw*2.6) + vec3(1.0, 0.48, 0.18)*gw2*2.2;
+    surf += lights * night * bright;
+
+    // atmosphere rim on the disc
+    float mu = clamp(dot(n, -rd), 0.0, 1.0);
+    float fres = pow(1.0 - mu, 3.0);
+    float lit = smoothstep(-0.25, 0.35, sd);
+    surf += (vec3(0.25, 0.55, 1.0)*lit + vec3(0.9, 0.4, 0.15)*tw*0.35) * fres * 0.6;
+    surf += vec3(0.02, 0.05, 0.10) * fres * 0.4;
+
+    col = surf; alpha = 1.0;
+  } else {
+    // starfield (fixed to the sky, so it turns with the camera)
+    if (uTrans < 0.5) {
+      vec3 q = rdw * 260.0; vec3 id = floor(q); vec3 f = fract(q) - 0.5;
+      float h = hash(id);
+      float s = smoothstep(0.42, 0.0, length(f)) * step(0.9965, h) * (0.35 + 2.0*fract(h*913.7));
+      vec3 sc = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.75), fract(h*57.3));
+      col = sc * s * 0.55;
+      col += vec3(0.010, 0.016, 0.030) * (1.0 - smoothstep(0.0, 2.5, length(p)));
+    }
+  }
+
+  // halo: light scattered in the atmosphere, strongest on the sunlit limb
+  float x = max(dmin - 1.0, 0.0);
+  float halo = exp(-x * 38.0) * 0.9 + exp(-x * 9.0) * 0.18;
+  if (disc > 0.0) halo *= 0.0;
+  float lit2 = smoothstep(-0.35, 0.45, sunAtCp);
+  float tw2 = exp(-pow(sunAtCp * 4.0, 2.0));
+  vec3 hc = vec3(0.30, 0.58, 1.0) * (0.06 + 0.94*lit2) + vec3(1.0, 0.45, 0.18) * tw2 * 0.45;
+  col += hc * halo;
+  float ha = clamp(halo * (0.15 + 0.85*lit2), 0.0, 1.0);
+  alpha = max(alpha, ha);
+
+  if (uTrans > 0.5) gl_FragColor = vec4(col, alpha);   // premultiplied
+  else gl_FragColor = vec4(col, 1.0);
+}`;
+
+function shader(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+const prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const ap = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap, 2, gl.FLOAT, false, 0, 0);
+const U = {}; for (const k of ["uRes", "uC", "uF", "uDist", "uGmst", "uUtcH", "uTrans", "uView", "uSun", "uLand", "uLights"]) U[k] = gl.getUniformLocation(prog, k);
+
+function texture(unit, source, w, h, data) {
+  const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+  if (data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const af = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (af) gl.texParameterf(gl.TEXTURE_2D, af.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(af.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  return t;
+}
+
+// ---------- land mask (Natural Earth 110m, equirectangular) ----------
+function landTexture() {
+  const w = 2048, h = 1024, c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.fillStyle = "#fff";
+  g.beginPath();
+  for (const ring of LAND) {
+    for (let i = 0; i < ring.length; i += 2) {
+      const x = (ring[i] + 180) / 360 * w, y = (90 - ring[i + 1]) / 180 * h;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.closePath();
+  }
+  g.fill("evenodd");
+  return c;
+}
+
+// ---------- city lights from population (GeoNames places >= 2000 people) ----------
+// Each place is scattered into points around its centre (wider for bigger places) and every point is
+// put in one of four layers. The shader switches layers off as the local night gets later, so lights
+// thin out as well as dim.
+function lightsTexture(W, H) {
+  const bin = atob(CITIES_B64), n = bin.length / 5, bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const acc = new Uint16Array(W * H * 4), R = rng(1234);
+  // fixed exposure: measured so the brightest ~0.3% of lit pixels saturate (scales with texel area)
+  const SCALE = 65535 / (11300 * Math.pow(4096 / W, 1.53));
+  const kmPerPxY = 20015 / H, kmPerPxX0 = 40075 / W;
+  const share = [0.46, 0.22, 0.18, 0.14];
+  const dep = (x, y, ch, v) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx_ = x - x0, fy = y - y0;
+    for (let j = 0; j < 2; j++) {
+      const yy = y0 + j; if (yy < 0 || yy >= H) continue;
+      const wy = j ? fy : 1 - fy;
+      for (let i = 0; i < 2; i++) {
+        const xx = ((x0 + i) % W + W) % W, wx = i ? fx_ : 1 - fx_;
+        const ix = (yy * W + xx) * 4 + ch; acc[ix] = Math.min(65535, acc[ix] + v * wx * wy * SCALE);
+      }
+    }
+  };
+  const gauss = () => Math.sqrt(-2 * Math.log(R() + 1e-12)) * Math.cos(TAU * R());
+  for (let k = 0; k < n; k++) {
+    const o = k * 5;
+    const lon = (bytes[o] | bytes[o + 1] << 8) / 65535 * 360 - 180;
+    const lat = (bytes[o + 2] | bytes[o + 3] << 8) / 65535 * 180 - 90;
+    const pop = Math.pow(10, bytes[o + 4] / 255 * 8);
+    const total = Math.pow(pop, 0.82);
+    const pts = Math.min(90, 2 + Math.floor(pop / 18000));
+    const sigKm = 0.16 * Math.pow(pop, 0.36);
+    const cx = (lon + 180) / 360 * W, cy = (90 - lat) / 180 * H;
+    const kx = kmPerPxX0 * Math.max(0.08, Math.cos(lat * D2R));
+    for (let p = 0; p < pts; p++) {
+      const u = R(); const ch = u < share[0] ? 0 : u < share[0] + share[1] ? 1 : u < 1 - share[3] ? 2 : 3;
+      const r = p === 0 ? 0 : 1;
+      dep(cx + r * gauss() * sigKm / kx, cy + r * gauss() * sigKm / kmPerPxY, ch, total / pts * (p === 0 ? 1.6 : 1));
+    }
+  }
+  const out = new Uint8Array(W * H * 4);
+  for (let i = 0; i < acc.length; i++) out[i] = Math.round(255 * Math.sqrt(acc[i] / 65535));
+  return out;
+}
+
+// ---------- satellites ----------
+// A handful of constellation families on circular orbits with J2 nodal drift (real altitudes,
+// drawn with OPT.exag times the height so they separate from the globe at website scale).
+const FAMILIES = [
+  { name: "broadband", alt: 550, inc: 53, w: 10, col: [150, 220, 255] },
+  { name: "polar", alt: 600, inc: 97.7, w: 5, col: [255, 214, 150] },
+  { name: "imaging", alt: 520, inc: 97.4, w: 3, col: [255, 180, 120] },
+  { name: "high LEO", alt: 1150, inc: 87.9, w: 5, col: [190, 170, 255] },
+  { name: "mid", alt: 1325, inc: 50, w: 3, col: [130, 255, 220] },
+  { name: "station", alt: 420, inc: 51.6, w: 1, col: [255, 255, 255] },
+  { name: "tilted", alt: 570, inc: 70, w: 4, col: [160, 200, 255] },
+];
+let SATS = [];
+function makeSats(count) {
+  const R = rng(OPT.seed), tot = FAMILIES.reduce((s, f) => s + f.w, 0), sats = [];
+  const planes = FAMILIES.map(() => []);
+  for (let k = 0; k < count; k++) {
+    let x = R() * tot, fi = 0; while (x > FAMILIES[fi].w) x -= FAMILIES[fi++].w;
+    const f = FAMILIES[fi];
+    // reuse an existing plane of the family half the time, so constellations show as trains
+    let O;
+    if (planes[fi].length && R() < 0.45) O = planes[fi][Math.floor(R() * planes[fi].length)];
+    else { O = R() * TAU; planes[fi].push(O); }
+    const a = RE + f.alt + (R() - 0.5) * 20, i = (f.inc + (R() - 0.5) * 0.6) * D2R;
+    const n = Math.sqrt(MU / a ** 3), dO = -1.5 * J2 * (RE / a) ** 2 * n * Math.cos(i);
+    sats.push({ a, i, O0: O, u0: R() * TAU, n, dO, col: f.col, r: 1 + (a / RE - 1) * OPT.exag, size: f.name === "station" ? 1.5 : 1 });
+  }
+  return sats;
+}
+function satPos(s, t, out) { // t: seconds since epoch; out: inertial unit-Earth-radius coords
+  const O = s.O0 + s.dO * t, u = s.u0 + s.n * t, cu = Math.cos(u), su = Math.sin(u), ci = Math.cos(s.i), si = Math.sin(s.i), cO = Math.cos(O), sO = Math.sin(O);
+  out[0] = s.r * (cO * cu - sO * ci * su); out[1] = s.r * (sO * cu + cO * ci * su); out[2] = s.r * si * su;
+  return out;
+}
+
+// sprite for satellite heads
+const glow = (() => { const c = document.createElement("canvas"), S = 64; c.width = c.height = S; const g = c.getContext("2d");
+  const gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.12, "rgba(255,255,255,.85)"); gr.addColorStop(0.3, "rgba(255,255,255,.22)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, S, S); return c; })();
+const tinted = new Map();
+function tint(col) { const key = col.join(); if (tinted.has(key)) return tinted.get(key);
+  const c = document.createElement("canvas"); c.width = c.height = glow.width; const g = c.getContext("2d");
+  g.drawImage(glow, 0, 0); g.globalCompositeOperation = "source-in"; g.fillStyle = `rgb(${col})`; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = "lighter"; g.globalAlpha = 0.6; g.drawImage(glow, 0, 0); tinted.set(key, c); return c; }
+
+// ---------- camera ----------
+const cam = { yawOff: OPT.view * D2R, pitch: OPT.pitch * D2R, zoom: 1, dist: 3.4 };
+let W = 0, H = 0, DPR = 1, F = 1, CX = 0, CY = 0;
+const V = new Float32Array(9); // camera -> world, column-major (columns: x, y, z camera axes in world)
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = Math.round(innerWidth * DPR); H = Math.round(innerHeight * DPR);
+  for (const c of [sky, fx]) { c.width = W; c.height = H; }
+  gl.viewport(0, 0, W, H);
+}
+addEventListener("resize", resize); resize();
+
+function setCamera(sunRa) {
+  const yaw = sunRa + cam.yawOff, cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  const e = [cp * Math.cos(yaw), cp * Math.sin(yaw), sp];
+  const x = [-Math.sin(yaw), Math.cos(yaw), 0];
+  const y = [e[1] * x[2] - e[2] * x[1], e[2] * x[0] - e[0] * x[2], e[0] * x[1] - e[1] * x[0]];
+  V.set([x[0], x[1], x[2], y[0], y[1], y[2], e[0], e[1], e[2]]);
+  const radPx = OPT.scale * Math.min(W, H) * cam.zoom;
+  F = radPx * Math.sqrt(cam.dist * cam.dist - 1);
+  CX = OPT.x * W; CY = OPT.y * H;
+}
+// world -> camera (transpose of V), then perspective; returns [sx, sy, hidden]
+const PJ = [0, 0, 0];
+function project(p) {
+  const qx = V[0] * p[0] + V[1] * p[1] + V[2] * p[2], qy = V[3] * p[0] + V[4] * p[1] + V[5] * p[2], qz = V[6] * p[0] + V[7] * p[1] + V[8] * p[2];
+  const d = cam.dist - qz; PJ[0] = CX + F * qx / d; PJ[1] = CY - F * qy / d;
+  // hidden behind the Earth? ray from camera to the point hits the unit sphere first
+  const dx = qx, dy = qy, dz = qz - cam.dist, L = Math.hypot(dx, dy, dz), b = cam.dist * dz / L, c = cam.dist * cam.dist - 1, h = b * b - c;
+  PJ[2] = h > 0 && -b - Math.sqrt(h) < L ? 1 : 0;
+  return PJ;
+}
+
+// ---------- time ----------
+let simMs = isFinite(OPT.start) ? OPT.start : Date.now();
+let speed = OPT.speed, paused = false;
+const EPOCH = Date.UTC(2026, 0, 1);
+
+// ---------- drawing ----------
+const P3 = [0, 0, 0];
+function drawSats(t, sunU) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "butt";
+  const SEG = 56, lw = 1.15 * DPR;
+  for (const s of SATS) {
+    const period = TAU / s.n, span = period * OPT.trail;
+    let px = 0, py = 0, ph = 1;
+    for (let k = 0; k <= SEG; k++) {
+      const f = k / SEG, tt = t - span * (1 - f);
+      satPos(s, tt, P3); const q = project(P3);
+      if (k > 0 && !ph && !q[2]) {
+        const a = f * f * 0.85;
+        ctx.strokeStyle = `rgba(${s.col[0]},${s.col[1]},${s.col[2]},${a.toFixed(3)})`;
+        ctx.lineWidth = lw * (0.35 + 0.9 * f) * s.size;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(q[0], q[1]); ctx.stroke();
+      }
+      px = q[0]; py = q[1]; ph = q[2];
+    }
+    satPos(s, t, P3); const q = project(P3);
+    if (!q[2]) {
+      // dimmer while in the Earth's shadow
+      const d = P3[0] * sunU[0] + P3[1] * sunU[1] + P3[2] * sunU[2];
+      const perp = Math.hypot(P3[0] - d * sunU[0], P3[1] - d * sunU[1], P3[2] - d * sunU[2]);
+      const shade = d < 0 && perp < 1 ? 0.45 : 1;
+      const sz = (14 + 4 * s.size) * DPR * Math.sqrt(cam.zoom);
+      ctx.globalAlpha = shade;
+      ctx.drawImage(tint(s.col), q[0] - sz / 2, q[1] - sz / 2, sz, sz);
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+const clockEl = document.getElementById("clock");
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function fmtClock(ms) {
+  const d = new Date(ms), p = n => String(n).padStart(2, "0");
+  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MON[d.getUTCMonth()]} · ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} <small>UTC</small>`;
+}
+
+function frame(ms) {
+  const s = sun(ms), g = gmst(ms);
+  setCamera(s.ra);
+  gl.uniform2f(U.uRes, W, H); gl.uniform2f(U.uC, CX, H - CY);
+  gl.uniform1f(U.uF, F); gl.uniform1f(U.uDist, cam.dist); gl.uniform1f(U.uGmst, g);
+  gl.uniform1f(U.uUtcH, ((ms / 3600000) % 24 + 24) % 24); gl.uniform1f(U.uTrans, OPT.transparent ? 1 : 0);
+  gl.uniformMatrix3fv(U.uView, false, V); gl.uniform3fv(U.uSun, s.u);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  drawSats((ms - EPOCH) / 1000, s.u);
+}
+
+let last = performance.now(), lastClock = "";
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!paused) simMs += dt * 1000 * speed;
+  if (visible && !document.hidden) frame(simMs);
+  const c = fmtClock(simMs); if (c !== lastClock) { clockEl.innerHTML = c; lastClock = c; }
+  requestAnimationFrame(loop);
+}
+
+// ---------- UI ----------
+const hud = document.getElementById("hud"), speedsEl = document.getElementById("speeds"), nsat = document.getElementById("nsat"), nsatv = document.getElementById("nsatv"), pauseB = document.getElementById("pause");
+function markSpeed() { for (const b of speedsEl.children) b.classList.toggle("on", +b.dataset.s === speed); }
+speedsEl.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; speed = +b.dataset.s; paused = false; pauseB.textContent = "❚❚"; markSpeed(); });
+pauseB.addEventListener("click", () => { paused = !paused; pauseB.textContent = paused ? "▶" : "❚❚"; });
+document.getElementById("now").addEventListener("click", () => { simMs = Date.now(); });
+nsat.value = OPT.sats; nsatv.textContent = OPT.sats;
+nsat.addEventListener("input", () => { SATS = makeSats(+nsat.value); nsatv.textContent = nsat.value; });
+addEventListener("keydown", e => { if (e.code === "Space" && OPT.ui) { e.preventDefault(); pauseB.click(); } });
+let idleT = 0; const wake = () => { hud.classList.remove("idle"); clearTimeout(idleT); idleT = setTimeout(() => hud.classList.add("idle"), 3500); };
+addEventListener("pointermove", wake); wake();
+markSpeed();
+
+if (OPT.interactive) {
+  let drag = null;
+  sky.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, yaw: cam.yawOff, pitch: cam.pitch }; sky.setPointerCapture(e.pointerId); sky.classList.add("drag"); });
+  sky.addEventListener("pointermove", e => { if (!drag) return; const k = 0.0055 / cam.zoom;
+    cam.yawOff = drag.yaw - (e.clientX - drag.x) * k; cam.pitch = Math.max(-1.35, Math.min(1.35, drag.pitch + (e.clientY - drag.y) * k)); });
+  const end = () => { drag = null; sky.classList.remove("drag"); };
+  sky.addEventListener("pointerup", end); sky.addEventListener("pointercancel", end);
+  if (OPT.zoom) sky.addEventListener("wheel", e => { e.preventDefault(); cam.zoom = Math.max(0.6, Math.min(2.4, cam.zoom * Math.exp(-e.deltaY * 0.0012))); }, { passive: false });
+  sky.addEventListener("dblclick", () => { cam.yawOff = OPT.view * D2R; cam.pitch = OPT.pitch * D2R; cam.zoom = 1; });
+  if (EMBED) sky.style.touchAction = "pan-y";
+} else { sky.style.cursor = "default"; sky.style.touchAction = "auto"; }
+
+// skip drawing while the block is scrolled out of view (time keeps running)
+let visible = true;
+if ("IntersectionObserver" in window) new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(sky);
+
+// ---------- start ----------
+setTimeout(() => {
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  texture(0, landTexture());
+  const big = gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096 && Math.max(screen.width, screen.height) * (devicePixelRatio || 1) > 1500;
+  const LW = big ? 4096 : 2048, LH = LW / 2;
+  texture(1, null, LW, LH, lightsTexture(LW, LH));
+  gl.uniform1i(U.uLand, 0); gl.uniform1i(U.uLights, 1);
+  SATS = makeSats(OPT.sats);
+  const ld = document.getElementById("loading"); if (Q.get("still") === "1") ld.remove(); else { ld.style.opacity = 0; setTimeout(() => ld.remove(), 900); }
+  window.__globe = { frame: ms => { simMs = ms; frame(ms); clockEl.innerHTML = fmtClock(ms); }, stop: () => { paused = true; speed = 0; }, opt: OPT, cam };
+  if (Q.get("still") === "1") frame(simMs); else requestAnimationFrame(loop);
+}, 30);
+</script>
+</body>
+</html>
