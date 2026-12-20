@@ -88,7 +88,7 @@ code{font-family:"IBM Plex Mono",monospace;font-size:14px;overflow-wrap:anywhere
 <div class="top">
  <div>
   <div id="mapbox"><canvas id="map" aria-label="World map of satellites, company regions and conjunctions"></canvas><div id="clock">—</div><div id="tip"></div></div>
-  <p class="small" style="margin-top:6px">Each company's market is shaded in its colour, so overlapping markets mix like a Venn diagram. Inside, every satellite's footprint adds light: the brighter a patch, the more of that company's satellites are overhead, and dark patches are gaps. Satellites that are thrusting or out of battery stop glowing. Small dots are satellites, larger dots are headquarters, grey specks are debris and the dark wash is night. Red rings mark conjunctions being auctioned. Click a headquarters or satellite to isolate that company: its sample points are filled where covered and ringed in yellow where it is 9 to 5.</p>
+  <p class="small" style="margin-top:6px">Each company's market is shaded in its colour, so overlapping markets mix like a Venn diagram. Inside, every satellite's footprint adds light: the brighter a patch, the more of that company's satellites are overhead, and dark patches are gaps. Satellites that are thrusting or out of battery stop glowing. Small dots are satellites, larger dots are headquarters, grey specks are debris and the dark wash is night. Red crosses with rings mark where a predicted close approach will happen, at the moment it is auctioned. Click a headquarters or satellite to isolate that company: its sample points are filled where covered and ringed in yellow where it is 9 to 5.</p>
   <div class="stats" id="stats"></div>
  </div>
  <aside class="panel" aria-label="Controls">
@@ -213,11 +213,10 @@ function draw(){
    if(co.ptCov&&co.ptCov[k]){ctx.fillStyle=col(co,1);ctx.fill()}ctx.strokeStyle=co.ptBH&&co.ptBH[k]?"#ffd166":"rgba(255,255,255,.55)";ctx.lineWidth=1.3;ctx.stroke()})}
  for(const co of W.cos){const x=X(co.lon),y=Y(co.lat);ctx.beginPath();ctx.arc(x,y,co.id===sel?5:3.6,0,7);ctx.fillStyle=col(co,1);ctx.fill();ctx.strokeStyle="#0b1017";ctx.lineWidth=1.2;ctx.stroke()}
  // conjunction flashes
- const now=performance.now();flashes=flashes.filter(f=>now-f.at<4000);
- for(const f of flashes){const k=(now-f.at)/4000,a=W.sats[f.a],b=W.sats[f.b];if(!a.alive||!b.alive)continue;
-  const xa=X(W.lon[a.id]),ya=Y(W.lat[a.id]),xb=X(W.lon[b.id]),yb=Y(W.lat[b.id]);
-  ctx.strokeStyle=`rgba(255,90,60,${1-k})`;ctx.lineWidth=2;for(const[x,y]of[[xa,ya],[xb,yb]]){ctx.beginPath();ctx.arc(x,y,5+k*16,0,7);ctx.stroke()}
-  if(Math.abs(xa-xb)<Wd/2){ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(xa,ya);ctx.lineTo(xb,yb);ctx.stroke();ctx.setLineDash([])}}
+ const now=performance.now();flashes=flashes.filter(f=>now-f.at<6000);
+ // predicted conjunction points: where the pair will meet, marked when the alert is raised
+ for(const f of flashes){const k=(now-f.at)/6000,x=X(f.lon),y=Y(f.lat);ctx.strokeStyle=`rgba(255,90,60,${1-k})`;ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(x,y,4+k*18,0,7);ctx.stroke();ctx.beginPath();ctx.moveTo(x-4,y-4);ctx.lineTo(x+4,y+4);ctx.moveTo(x+4,y-4);ctx.lineTo(x-4,y+4);ctx.stroke()}
  if(sel>=0){const co=W.cos[sel];ctx.font="600 13px 'IBM Plex Sans',sans-serif";ctx.fillStyle="#fff";const x=X(co.lon),y=Y(co.lat);ctx.textAlign=x>Wd-140?"right":"left";ctx.fillText(co.name,x+(x>Wd-140?-10:10),y-8);ctx.beginPath();ctx.arc(x,y,3,0,7);ctx.fill()}
  const d=new Date(ms);$("clock").textContent=d.toISOString().slice(0,16).replace("T"," ")+" UTC · day "+(1+Math.floor(W.t/86400));
 }
@@ -245,7 +244,7 @@ function selCard(){const el=$("selcard");if(sel<0){el.innerHTML=`<p class="small
 let lastUi=0;
 function frame(now){const real=Math.min(.1,(now-last)/1000);last=now;
  if(running){acc+=real*+$("speed").value;let n=0;while(acc>=20&&n<15){Sim.step(W,20);acc-=20;n++}if(n===15)acc=0;
-  for(const ev of W.events){if(seenEv.has(ev))continue;seenEv.add(ev);if(ev.how!=="internal")flashes.push({a:ev.a,b:ev.b,at:now})}}
+  for(const ev of W.events){if(seenEv.has(ev))continue;seenEv.add(ev);if(ev.how!=="internal"){const P=new Float64Array(6);Sim.pv(W.sats[ev.a],ev.tc,P,0);const r=Math.hypot(P[0],P[1],P[2]);let lo=Math.atan2(P[1],P[0])-Sim.gmst(Sim.msAt(W,ev.tc));lo=(lo+3*Math.PI)%(2*Math.PI)-Math.PI;flashes.push({lat:Math.asin(P[2]/r),lon:lo,at:now})}}}
  draw();if(now-lastUi>600){ui();lastUi=now}requestAnimationFrame(frame)}
 // ---------- events ----------
 $("play").onclick=()=>{running=!running;$("play").textContent=running?"Pause":"Play"};

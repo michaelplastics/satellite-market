@@ -2,11 +2,13 @@
 
 A browser simulation of satellite companies around the world competing for 9-to-5 coverage over their home regions, with a bidding market that decides who moves when two satellites are predicted to come too close.
 
-Open `index.html` in a browser. It is a single self-contained page (no server, no build needed to run).
+**Live page:** https://michaelplastics.github.io/satellite-market/ (GitHub Pages, served from `index.html` on `main`).
+
+Or open `index.html` locally in a browser. It is a single self-contained page (no server, no build needed to run).
 
 ## What's simulated
 
-- **Companies and markets**: randomly generated companies headquartered at 18 real space-industry hubs. Each serves a real market (its home country, or for large fleets its continent or region, from Natural Earth borders) sampled with 32–55 points, each with its own local time zone. Revenue comes from covering points during their local 9 to 5.
+- **Companies and markets**: randomly generated companies headquartered at 21 real space-industry hubs. Each serves a real market (its home country, or for large fleets its region: North, Central and South America, Europe, Africa, Middle East, Russia, Central, South, East and Southeast Asia, Oceania; from Natural Earth borders) sampled with 32–55 points, each with its own local time zone. Revenue comes from covering points during their local 9 to 5.
 - **Orbits**: Keplerian orbits with secular J2 drift, Earth rotation (GMST), Sun position and day-night line. Burns and breakups are applied to exact state vectors.
 - **Drag**: exponential atmosphere (Vallado), scaled by solar activity, with automatic reboosts.
 - **Fuel scarcity**: every satellite has a lifetime propellant budget (reboosts + a dodging allowance + a disposal reserve), a random age, and a fuel history. Satellites retire early when only the disposal reserve is left.
