@@ -88,11 +88,12 @@ code{font-family:"IBM Plex Mono",monospace;font-size:14px;overflow-wrap:anywhere
 <div class="top">
  <div>
   <div id="mapbox"><canvas id="map" aria-label="World map of satellites, company regions and conjunctions"></canvas><div id="clock">—</div><div id="tip"></div></div>
-  <p class="small" style="margin-top:6px">Small dots are satellites in their owner's colour and larger dots are company headquarters. Faint outlines are the markets being served, the dark wash is night and grey specks are debris. Red rings mark conjunctions being auctioned, and a small red circle means a satellite is thrusting. Click a headquarters or satellite to see that company's market: sample points are filled where covered now and ringed in yellow where it is 9 to 5.</p>
+  <p class="small" style="margin-top:6px">Each company's market is shaded in its colour, so overlapping markets mix like a Venn diagram. Inside, every satellite's footprint adds light: the brighter a patch, the more of that company's satellites are overhead, and dark patches are gaps. Satellites that are thrusting or out of battery stop glowing. Small dots are satellites, larger dots are headquarters, grey specks are debris and the dark wash is night. Red rings mark conjunctions being auctioned. Click a headquarters or satellite to isolate that company: its sample points are filled where covered and ringed in yellow where it is 9 to 5.</p>
   <div class="stats" id="stats"></div>
  </div>
  <aside class="panel" aria-label="Controls">
   <div class="row"><button id="play" class="pri" style="flex:1">Pause</button>
+   <select id="view" aria-label="Map view" style="flex-basis:100%"><option value="glow" selected>Map: coverage glow</option><option value="markets">Map: markets only</option><option value="sats">Map: satellites and footprints</option></select>
    <select id="speed" aria-label="Simulation speed"><option value="60">60×</option><option value="300">300×</option><option value="900" selected>900×</option><option value="3600">3600×</option></select></div>
   <label for="mech">Conflict rule
    <select id="mech"><option value="vickrey">Second-price right-of-way</option><option value="split">Split-the-difference</option><option value="fcfs">First-come rule (no market)</option><option value="both">Both maneuver (no coordination)</option><option value="none">Nobody maneuvers</option></select></label>
@@ -162,9 +163,17 @@ const {D2R,RE,fm}=Sim;
 const cv=$("map"),ctx=cv.getContext("2d"),base=document.createElement("canvas");
 let W,cfg,running=true,acc=0,last=performance.now(),sel=-1,sortK="cash",sortDir=-1,flashes=[],seenEv=new WeakSet(),dirty=true;
 const col=(co,a=1)=>`hsla(${co.hue},72%,62%,${a})`;
-function readCfg(){return{seed:+$("seed").value|0,nCo:+$("nCo").value,fleet:+$("fleet").value,mech:$("mech").value,pcThr:+$("pcThr").value,track:$("track").value,lookMin:+$("lookMin").value,solar:$("solar").value,scarcity:$("scarcity").value,outageMin:10,minEl:+$("minEl").value,screenKm:5,slotEveryH:6,slotsPer:3,luck:1}}
+function readCfg(){return{seed:+$("seed").value|0,nCo:+$("nCo").value,fleet:+$("fleet").value,mech:$("mech").value,pcThr:+$("pcThr").value,track:$("track").value,lookMin:+$("lookMin").value,solar:$("solar").value,scarcity:$("scarcity").value,outageMin:10,minEl:+$("minEl").value,screenKm:5,slotEveryH:6,slotsPer:3,luck:1,view:$("view").value}}
 function world(){cfg=readCfg();const now=new Date();now.setUTCMinutes(0,0,0);cfg.epochMs=now.getTime();W=Sim.create(cfg);sel=-1;flashes=[];dirty=true;ui()}
 const MK={};for(const m of MARKETS)MK[m.key]=m;
+const BB={};for(const m of MARKETS){const la=m.pts.map(p=>p[0]),lo=m.pts.map(p=>p[1]);BB[m.key]=[(Math.min(...la)-28)*D2R,(Math.max(...la)+28)*D2R,(Math.min(...lo)-35)*D2R,(Math.max(...lo)+35)*D2R]}
+let fpCache=null,fpAt=0,fpW=0;
+// each serving satellite's footprint as a screen polygon (unwrapped in longitude, with copies across the date line)
+function footprints(){const out=[];for(const st of W.sats){if(!st.alive||st.deb||st.out>W.t||(st.burn&&st.F<0.5)||st.soc<=0.08)continue;
+ const lam=Math.acos(W.cosL[st.id]),la=W.lat[st.id],lo=W.lon[st.id],xs=[],ys=[];let mn=1e9,mx=-1e9;
+ for(let k=0;k<20;k++){const[a,b]=Sim.dest(la,lo,k/20*2*Math.PI,lam),x=X(b);xs.push(x);ys.push(Y(Math.max(-1.55,Math.min(1.55,a))));mn=Math.min(mn,x);mx=Math.max(mx,x)}
+ out.push({co:st.co,la,lo,xs,ys,shift:[0].concat(mn<0?[Wd]:[],mx>Wd?[-Wd]:[])})}return out}
+function addRing(r){let px=null;for(let k=0;k<r.length;k+=2){const x=(r[k]+180)/360*Wd,y=(90-r[k+1])/180*Hd;if(px===null)ctx.moveTo(x,y);else ctx.lineTo(x,y);px=x}ctx.closePath()}
 function poly(r){ctx.beginPath();let px=null;for(let k=0;k<r.length;k+=2){const x=(r[k]+180)/360*Wd,y=(90-r[k+1])/180*Hd;if(px===null||Math.abs(x-px)>Wd/2)ctx.moveTo(x,y);else ctx.lineTo(x,y);px=x}ctx.closePath()}
 // ---------- map ----------
 let Wd=0,Hd=0,dpr=1;
@@ -183,11 +192,17 @@ function draw(){
  // night
  ctx.fillStyle="rgba(2,6,12,.45)";ctx.beginPath();const pole=dec<0?0:Hd;ctx.moveTo(0,pole);
  for(let x=0;x<=Wd;x+=4){const lon=(x/Wd*360-180)*D2R,lat=Math.atan(-Math.cos(lon-lonS)/Math.tan(dec));ctx.lineTo(x,Y(lat))}ctx.lineTo(Wd,pole);ctx.closePath();ctx.fill();
- // regions
- const used=new Set(W.cos.map(c=>c.market));ctx.strokeStyle="rgba(220,230,240,.4)";ctx.lineWidth=.9;for(const k of used)for(const r of MK[k].rings){poly(r);ctx.stroke()}
- if(sel>=0){const co=W.cos[sel];ctx.fillStyle=col(co,.16);ctx.strokeStyle=col(co,.9);ctx.lineWidth=1.4;for(const r of MK[co.market].rings){poly(r);ctx.fill();ctx.stroke()}}
+ // markets and coverage glow
+ const view=$("view").value,used=new Set(W.cos.map(c=>c.market));
+ if(view!=="sats"){for(const co of W.cos){if(sel>=0&&co.id!==sel)continue;ctx.fillStyle=col(co,sel>=0?.12:.06);for(const r of MK[co.market].rings){poly(r);ctx.fill()}}}
+ ctx.strokeStyle="rgba(220,230,240,.35)";ctx.lineWidth=.8;for(const k of used)for(const r of MK[k].rings){poly(r);ctx.stroke()}
+ if(view==="glow"){const now=performance.now();if(!fpCache||now-fpAt>250||fpW!==Wd){fpCache=footprints();fpAt=now;fpW=Wd}
+  for(const co of W.cos){if(sel>=0&&co.id!==sel)continue;const bb=BB[co.market];ctx.save();ctx.beginPath();for(const r of MK[co.market].rings)addRing(r);ctx.clip();ctx.globalCompositeOperation="lighter";ctx.fillStyle=col(co,sel>=0?.16:.11);
+   for(const f of fpCache){if(f.co!==co.id||f.la<bb[0]||f.la>bb[1]||f.lo<bb[2]||f.lo>bb[3])continue;for(const dx of f.shift){ctx.beginPath();for(let k=0;k<f.xs.length;k++){const x=f.xs[k]+dx;k?ctx.lineTo(x,f.ys[k]):ctx.moveTo(x,f.ys[k])}ctx.closePath();ctx.fill()}}
+   ctx.restore()}}
+ if(sel>=0){const co=W.cos[sel];ctx.strokeStyle=col(co,.95);ctx.lineWidth=1.5;for(const r of MK[co.market].rings){poly(r);ctx.stroke()}}
  // selected footprints
- if(sel>=0){ctx.strokeStyle=col(W.cos[sel],.45);ctx.lineWidth=1;for(const st of W.sats){if(st.co!==sel||!st.alive)continue;const lam=Math.acos(W.cosL[st.id]),pts=[];for(let k=0;k<=24;k++)pts.push(Sim.dest(W.lat[st.id],W.lon[st.id],k/24*2*Math.PI,lam));ring(pts);ctx.stroke()}}
+ if(sel>=0&&view==="sats"){ctx.strokeStyle=col(W.cos[sel],.45);ctx.lineWidth=1;for(const st of W.sats){if(st.co!==sel||!st.alive)continue;const lam=Math.acos(W.cosL[st.id]),pts=[];for(let k=0;k<=24;k++)pts.push(Sim.dest(W.lat[st.id],W.lon[st.id],k/24*2*Math.PI,lam));ring(pts);ctx.stroke()}}
  // satellites
  ctx.fillStyle="rgba(200,205,210,.55)";for(const st of W.sats){if(st.alive&&st.deb)ctx.fillRect(X(W.lon[st.id])-.6,Y(W.lat[st.id])-.6,1.3,1.3)}
  for(const st of W.sats){if(!st.alive||st.deb)continue;const co=W.cos[st.co],x=X(W.lon[st.id]),y=Y(W.lat[st.id]),dim=sel>=0&&st.co!==sel;
@@ -236,6 +251,7 @@ function frame(now){const real=Math.min(.1,(now-last)/1000);last=now;
 $("play").onclick=()=>{running=!running;$("play").textContent=running?"Pause":"Play"};
 for(const id of["mech","pcThr","track","lookMin"])$(id).addEventListener("change",()=>{const c=readCfg();W.cfg[id]=c[id];if(id==="lookMin")W.pending.length=W.pending.length;if(id==="mech"){W.feed.unshift({t:W.t,type:"info",text:"Conflict rule switched to: "+Sim.MECH[c.mech]+"."})}ui();save()});
 $("solar").addEventListener("change",()=>{W.cfg.solar=$("solar").value;W.solar={low:.35,moderate:1,high:2.8}[W.cfg.solar];save()});
+$("view").addEventListener("change",()=>{fpCache=null;save()});
 $("boom").onclick=()=>{Sim.breakupRandom(W);ui()};
 for(const id of["nCo","fleet","minEl","scarcity"])$(id).addEventListener("change",()=>{world();save()});
 $("regen").onclick=()=>{world();save()};
@@ -269,7 +285,7 @@ function showCmp(out){const M=[["Collision probability left after one day","risk
 // ---------- remember settings across reloads ----------
 const hot=window.claude&&window.claude.hot;
 function save(){}
-function start(d){const c=d&&d.cfg;if(c)for(const k of["seed","nCo","fleet","mech","pcThr","track","lookMin","solar","scarcity","minEl"])if(c[k]!==undefined&&$(k)){$(k).value=String(c[k])}
+function start(d){const c=d&&d.cfg;if(c)for(const k of["seed","nCo","fleet","mech","pcThr","track","lookMin","solar","scarcity","minEl","view"])if(c[k]!==undefined&&$(k)){$(k).value=String(c[k])}
  try{const L=JSON.parse(localStorage.getItem("orbmarket2")||"null");if(!c&&L)for(const k in L)if($(k))$(k).value=String(L[k])}catch(e){}
  for(const el of document.querySelectorAll("select"))if(el.selectedIndex<0)el.selectedIndex=[...el.options].findIndex(o=>o.defaultSelected)||0;
  world();resize();requestAnimationFrame(t=>{last=t;frame(t)})}

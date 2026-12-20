@@ -39,6 +39,7 @@ function dest(lat,lon,brg,ang){const la=Math.asin(Math.sin(lat)*Math.cos(ang)+Ma
 // Space-industry hubs: name, lat, lon, standard UTC offset (h)
 // Space-industry hubs: name, lat, lon, standard UTC offset (h), home market, regional market
 const HUBS=[["Los Angeles",34.05,-118.24,-8,"usa","namerica"],["Seattle",47.61,-122.33,-8,"usa","namerica"],["Denver",39.74,-104.99,-7,"usa","namerica"],["Washington",38.9,-77.04,-5,"usa","namerica"],["São Paulo",-23.55,-46.63,-3,"brazil","samerica"],["London",51.51,-0.13,0,"uk","europe"],["Toulouse",43.6,1.44,1,"france","europe"],["Munich",48.14,11.58,1,"germany","europe"],["Lagos",6.52,3.38,1,"nigeria","africa"],["Nairobi",-1.29,36.82,3,"kenya","africa"],["Dubai",25.2,55.27,4,"gulf","mideast"],["Bengaluru",12.97,77.59,5.5,"india","sasia"],["Beijing",39.9,116.4,8,"china","easia"],["Shanghai",31.23,121.47,8,"china","easia"],["Singapore",1.35,103.82,8,"sea","sea"],["Seoul",37.57,126.98,9,"korea","easia"],["Tokyo",35.68,139.69,9,"japan","easia"],["Sydney",-33.87,151.21,10,"australia","oceania"]];
+const REGIONS=[...new Set(HUBS.map(h=>h[5]))];
 let MARKETS=[];const setMarkets=m=>{MARKETS=m};
 const SYL=["ka","vel","tor","mir","sa","den","lo","ri","zan","bel","or","nis","tal","vex","pra","qu","ny","ash","em","dra","sol","ky","ren","ith"],SUF=["Orbital","Space","Systems","Sat","Aerospace","Networks","Link","Geo"];
 const SHELLS=[340,525,540,550,560,570,600,1110,1130,1150,1200,1325];
@@ -74,14 +75,17 @@ function create(c){
  const W={cfg:c,R,t:0,ms0:c.epochMs,solar:SOLAR[c.solar]??1,cos:[],sats:[],events:[],feed:[],pending:[],
   stats:{screened:0,alerts:0,maneuvers:0,dv:0,dvSK:0,fuelKg:0,transfers:0,risk:0,collisions:0,slotRev:0,slots:0,reentries:0,retired:0,stuck:0,debris:0,debrisAlerts:0,lost:0},
   nextSlot:c.slotEveryH*3600,lastCov:0,lastSlow:0};
- const hubW=HUBS.map(()=>R()**2+0.05),hw=hubW.reduce((a,b)=>a+b,0),used=new Set();
+ const hubW=HUBS.map(()=>R()**2+0.05),hw=hubW.reduce((a,b)=>a+b,0),used=new Set(),order=REGIONS.map((x,i)=>i).sort(()=>R()-.5);
  for(let k=0;k<c.nCo;k++){
-  let u=R()*hw,h=0;while(u>hubW[h])u-=hubW[h++];const hub=HUBS[h];
+  // The first companies anchor each world region so no continent is left unserved; the rest cluster by hub weight.
+  let h;const anchor=k<REGIONS.length?REGIONS[order[k]]:null;
+  if(anchor){const hs=HUBS.map((x,i)=>i).filter(i=>HUBS[i][5]===anchor);h=hs[Math.floor(R()*hs.length)]}
+  else{let u=R()*hw;h=0;while(u>hubW[h])u-=hubW[h++]}const hub=HUBS[h];
   const lat=(hub[1]+N()*2.5)*D2R,lon=(hub[2]+N()*3)*D2R;
   let name;do{name=pick(SYL)+pick(SYL)+(R()<.4?pick(SYL):"");name=name[0].toUpperCase()+name.slice(1)+" "+pick(SUF)}while(used.has(name));used.add(name);
-  const n=Math.max(8,Math.min(Math.round(c.fleet*30*R()**-0.8),Math.round(c.fleet*1000)));
+  let n=Math.max(8,Math.min(Math.round(c.fleet*30*R()**-0.8),Math.round(c.fleet*1000)));if(anchor)n=Math.max(n,Math.round(c.fleet*U(90,160)));
   const satVal=Math.exp(Math.log(n>40?1.2e6:3e6)+N()*0.45);
-  const mk=MK[n>=150||(n>=50&&R()<.35)?hub[5]:hub[4]];
+  const mk=MK[anchor||n>=150||(n>=50&&R()<.35)?hub[5]:hub[4]];
   const pts=mk.pts.map(([la,lo,tz])=>[...unit(la*D2R,lo*D2R),tz]);
   const co={id:k,name,hub:hub[0],lat,lon,tz:hub[3],hue:(k*137.508)%360,n0:n,satVal,market:mk.key,mname:mk.name,mlat:mk.lat,mmax:mk.maxLat,pts,ops:Math.exp(Math.log(4000)+N()*0.5),
    rate:2500*n**0.75*Math.exp(N()*0.35),cash:n*satVal*0.25*Math.exp(N()*0.5)+6e6,dv:0,dvSK:0,fuelKg:0,paid:0,recv:0,won:0,yielded:0,stuck:0,retired:0,lost:0,rev:0,cov:0,bhCov:0,bhT:0,slotsWon:0,elec:n>40||R()<.3};
