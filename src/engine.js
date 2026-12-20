@@ -208,7 +208,18 @@ function resolve(W,ev){const a=W.sats[ev.a],b=W.sats[ev.b],mech=W.cfg.mech,tc=ev
  else{assign(ca.total<=cb.total?a:b);how=mech==="fcfs"?"forced":mech;
   if(how!=="forced"){pay=mech==="vickrey"||!isFinite(ck.total)?cy.total*(mech==="split"?1.5:1):(cy.total+ck.total)/2;
    if(W.cos[k.co].cash<pay){const alt=mech==="vickrey"?ck.total:pay;if(isFinite(ck.total)&&W.cos[y.co].cash>=alt){assign(k);pay=alt}else pay=0}}}
- move(W,y,py);const Y=W.cos[y.co],K=W.cos[k.co];
+ const Y=W.cos[y.co],K=W.cos[k.co];
+ // Optional: the designated yielder may refuse. It compares its net cost of complying (cost minus any payment)
+ // with its private expected loss from staying put: Pc x (own hardware + its fleet's share of the debris harm
+ // in that shell) plus a regulator's fine. If it refuses, the keeper decides the same way, unpaid.
+ if(W.cfg.refuse&&how!=="internal"){const net=cy.total-pay,ry=refuseCost(W,y,ev.pc,true);
+  W.onRefuseCheck&&W.onRefuseCheck({ev,how,y,k,cy,ck,pay,ry,net});
+  if(ry<net){Y.refused=(Y.refused||0)+1;W.stats.refusals=(W.stats.refusals||0)+1;const fine=fineOf(W,ev.pc);Y.cash-=fine;Y.fines=(Y.fines||0)+fine;W.stats.fines=(W.stats.fines||0)+fine;
+   const rk=refuseCost(W,k,ev.pc,false);ev.refused=true;ev.how=how+"-refused";
+   if(isFinite(ck.total)&&ck.total<rk){move(W,k,k===a?pa:pb);K.yielded++;W.stats.keeperMoved=(W.stats.keeperMoved||0)+1;log(W,"stuck",`${Y.name} refused to yield (fine ${fm(fine)}), so ${K.name} moved unpaid.`,{cos:[Y.id,K.id]})}
+   else{W.stats.unresolved=(W.stats.unresolved||0)+1;log(W,"stuck",`${Y.name} refused to yield (fine ${fm(fine)}) and ${K.name} would not move either. Pc ${ev.pc.toExponential(1)}.`,{cos:[Y.id,K.id]})}
+   return}}
+ move(W,y,py);
  if(pay>0){K.cash-=pay;K.paid+=pay;Y.cash+=pay;Y.recv+=pay;W.stats.transfers+=pay}
  Y.yielded++;K.won++;ev.how=how;ev.yielder=y.id;ev.cost={y:cy,k:ck,pay};
  const tb=y.F<0.5?`, ${Math.max(1,Math.round(py.tb/60))} min of electric thrust`:"";
@@ -219,6 +230,9 @@ function resolve(W,ev){const a=W.sats[ev.a],b=W.sats[ev.b],mech=W.cfg.mech,tc=ev
   :how==="forced"?`${Y.name} had to yield because ${K.name}'s satellite ${ck.why} (${f2(py.dv)} m/s${tb}).`
   :`${K.name}${why} kept its track (bid ${fm(ck.total)}) and paid ${Y.name} ${fm(pay)} to burn ${f2(py.dv)} m/s${tb} (ask ${fm(cy.total)}).`;
  log(W,how==="internal"?"internal":"row",txt,{cos:[Y.id,K.id],pay})}
+const fineOf=(W,pc)=>(W.cfg.fineMult||0)*pc*(W.cfg.harm||20e6);
+function shellShare(W,s){let own=0,all=0;for(const q of W.sats)if(q.alive&&Math.abs(q.a-s.a)<30){all++;if(q.co===s.co)own++}return all?own/all:0}
+function refuseCost(W,s,pc,designated){const co=W.cos[s.co];return pc*(co.satVal+(W.cfg.selfDebris?shellShare(W,s)*(W.cfg.harm||20e6):0))+(designated?fineOf(W,pc):0)}
 function screen(W,dt){
  const T=W.t+W.cfg.lookMin*60,F=W.F,C=dt*16+6,grid=new Map(),live=[];
  for(const s of W.sats){if(!s.alive)continue;pv(s,T,F,s.id*6);const o=s.id*6,key=((Math.floor(F[o]/C)+64)*128+Math.floor(F[o+1]/C)+64)*128+Math.floor(F[o+2]/C)+64;
@@ -278,6 +292,6 @@ function step(W,dt){W.t+=dt;runBurns(W,dt);positions(W,dt);
  screen(W,dt);settle(W);
  if(W.t-W.lastCov>=60){coverage(W,W.t-W.lastCov);W.lastCov=W.t}
  if(W.t>=W.nextSlot){W.nextSlot+=W.cfg.slotEveryH*3600;slotAuction(W)}}
-return{setMarkets,create,step,bhTz,gmst,sun,dvLeft,usable,deorbitDv,skRate,isBH,localHour,msAt,MECH,RE,D2R,YEAR,dest,fm,age,breakupRandom,pv,setRV,closest,pcOf}
+return{refuseCost,fineOf,shellShare,setMarkets,create,step,bhTz,gmst,sun,dvLeft,usable,deorbitDv,skRate,isBH,localHour,msAt,MECH,RE,D2R,YEAR,dest,fm,age,breakupRandom,pv,setRV,closest,pcOf}
 })();
 if(typeof module!=="undefined")module.exports=Sim;
