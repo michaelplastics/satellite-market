@@ -12,3 +12,8 @@ globe = (src / "globe.html").read_text().replace("__LAND__", (src / "land.json")
 (root / "globe").mkdir(exist_ok=True)
 (root / "globe" / "index.html").write_text(globe)
 print("wrote", root / "globe" / "index.html", len(globe), "bytes")
+
+# Port and canal slot market: ports/page.html + ports/engine.js -> ports/index.html
+ports = root / "ports"
+(ports / "index.html").write_text((ports / "page.html").read_text().replace("/*ENGINE*/", (ports / "engine.js").read_text()))
+print("wrote", ports / "index.html")
