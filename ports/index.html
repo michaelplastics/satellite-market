@@ -64,6 +64,8 @@ ul.find{padding-left:20px;max-width:80ch}ul.find li{margin:6px 0}
  <label>Capacity forecast<select id="forecast"><option value="persist">Today's level persists</option><option value="perfect">Perfect (knows the drought path)</option></select></label>
  <label>Slot rights<select id="rights"><option value="position">Place in line (follows capacity)</option><option value="date">Fixed date (bumped if cut)</option></select></label>
  <label>Trade friction<select id="margin"><option value="0.02">None (truthful)</option><option value="0.25">Buyer needs +25%</option><option value="1">Buyer needs 2×</option></select></label>
+ <label>Trade price<select id="posted"><option value="0">Negotiated (split the difference)</option><option value="1200">Posted: $1,200 per hour of priority</option></select></label>
+ <label>Cap on paid waiting<select id="yieldcap"><option value="Infinity">None</option><option value="336">2 weeks</option><option value="168">1 week</option></select></label>
  <label>Seed<input id="seed" type="number" min="1" value="1"></label>
  <button id="go">Run</button>
 </div>
@@ -90,14 +92,14 @@ ul.find{padding-left:20px;max-width:80ch}ul.find li{margin:6px 0}
 <section>
 <h2>What the full runs found</h2>
 <ul class="find">
-<li><b>Normal times: knowing your slot early is worth more than pricing it.</b> Telling ships their window at departure (so they slow down) saved 7% at the canal and 21% at the port; letting them trade added 4% and 3% more.</li>
-<li><b>Scarcity flips it.</b> In an El Niño dry season the virtual queue saved 12%, but tradeable slots saved 31%, mostly by letting high-value ships buy the early slots and paying low-value ships to wait instead of turning away (diversions fell from 16% to 8%).</li>
-<li><b>Forecasts and markets substitute.</b> A perfect forecast of the drought path cut costs 8% under the queue and 14% under booking plus auction, but did nothing for the market, which reprices as news arrives.</li>
-<li><b>Rights that follow capacity help only when they can be traded:</b> 4% better than fixed-date rights in the market, slightly worse in a plain queue.</li>
-<li><b>The market needs low friction.</b> If buyers must value time 25% more than sellers before a swap happens, most of the gain survives; at 2× it falls back near the queue.</li>
-<li><b>Caveat:</b> in the drought, paid bulk carriers waited 5 weeks on average and some were still waiting at the end. Rights probably need an expiry or a cap.</li>
+<li><b>Normal times: knowing your slot early matters most.</b> At a congested port, telling ships their window at departure cut costs 21%; trading added 2% more.</li>
+<li><b>Scarcity flips it.</b> In an El Niño dry season, tradeable slots cut costs 31% against today's booking plus auction. In the 2023–24 drought replay the cut was 15%.</li>
+<li><b>Shading is the market's weak spot.</b> Ships that learn to shade their bids lose almost all of the market's advantage over a plain queue. One posted price per hour of priority ($1,200) keeps about 70% of it.</li>
+<li><b>Forecasts and markets substitute.</b> A perfect drought forecast cut costs 12 to 18% under the queue and the auction, but only 2% under the market.</li>
+<li><b>Fitted to data.</b> In a normal year the model matches Panama's average anchorage wait (17 h vs 15 h) and its median auction price ($54k vs $55k). It gets the August 2023 queue only half right.</li>
+<li><b>Real tracks show "sail fast, then wait".</b> At Los Angeles and Long Beach in 2024, ships that went on to anchor for over a day approached at 86% of top speed, against 79% for ships that berthed straight away.</li>
 </ul>
-<p class="note">8 seeds per setting, 120 measured days. Numbers are illustrative: ship values, distances and the lake model are calibrated to public figures (36 to 38 transits a day, about 47 hours average wait in 2026), not fitted to vessel data.</p>
+<p class="note">6 seeds per setting. Fitted to the 2024–25 Panama anchorage study, canal auction prices, the 2023–24 drought and 182 days of NOAA AIS tracks off San Pedro Bay. The write-up has the full fit and its misses.</p>
 </section>
 </main>
 <div class="tip" id="tip"></div>
@@ -122,12 +124,18 @@ const CLASSES={
 };
 
 const PRESETS={
- canal:{label:'Panama Canal (lock transits)',kind:'canal',cap:36,minCap:22,lambda:35.5,
+ // fit: tools/fit.js against the 2024-25 anchorage study, ACP auction prices and the 2023 drought (see fit.json)
+ canal:{label:'Panama Canal (lock transits)',kind:'canal',cap:36,minCap:22,lambda:36,fit:{divertScale:2,bidShade:0.4},
   mix:{container:.32,bulk:.24,tanker:.2,gas:.17,roro:.07},distNm:[1200,7000],
-  divertDays:[6,16],lake:true,elnino:false,startLevel:87.5,disrupt:0},
- drought:{label:'Panama Canal, El Niño dry season',kind:'canal',cap:36,minCap:22,lambda:35.5,
+  divertDays:[6,16],lake:true,elnino:false,startLevel:87.5,disrupt:0,lanes:true},
+ drought:{label:'Panama Canal, El Niño dry season',kind:'canal',cap:36,minCap:22,lambda:36,fit:{divertScale:2,bidShade:0.4},
   mix:{container:.32,bulk:.24,tanker:.2,gas:.17,roro:.07},distNm:[1200,7000],
-  divertDays:[6,16],lake:true,elnino:true,startLevel:84.5,disrupt:0},
+  divertDays:[6,16],lake:true,elnino:true,startLevel:84.5,disrupt:0,lanes:true},
+ // Replay of the 2023-24 drought with the canal's announced daily transit limits (day 0 = 1 July 2023).
+ // Sources: ADB working paper 822 (limits through Jan 2024), Ballast/ACP (22-24 at the Feb-Mar 2024 low, 35-36 by Aug 2024).
+ replay2023:{label:'Panama Canal, 2023-24 drought replay',kind:'canal',cap:36,minCap:22,lambda:36,lanes:true,fit:{divertScale:2,bidShade:0.4,bookFrac:0.65,warm:5,days:420},
+  mix:{container:.32,bulk:.24,tanker:.2,gas:.17,roro:.07},distNm:[1200,7000],divertDays:[6,16],lake:true,elnino:true,startLevel:82,startDoy:181,disrupt:0,
+  capSchedule:[[0,34],[29,32],[125,25],[130,24],[153,22],[199,24],[244,27],[319,31],[350,32],[380,35],[428,36]]},
  port:{label:'Container port (San Pedro Bay style)',kind:'port',cap:6,minCap:3,lambda:5.75,
   mix:{container:.82,roro:.1,tanker:.08},distNm:[2500,6000],
   divertDays:[2,5],lake:false,elnino:false,disrupt:0.012},
@@ -142,7 +150,7 @@ const MECHS={
 
 function defaults(){return{preset:'drought',mech:'market',rights:'position',seed:1,days:120,warm:15,
  fuelPrice:620,carbonPrice:0,weather:0.10,annDays:14,lockH:12,bookFrac:0.75,shockP:0.3,bidShade:0.6,
- tradeEvery:6,notReady:null,forecast:'persist',tradeMargin:0.02,noticeH:Infinity}}
+ tradeEvery:6,notReady:null,forecast:'persist',tradeMargin:0.02,noticeH:Infinity,maxYieldH:Infinity,markups:null,records:false,postedPrice:0,divertScale:1}}
 
 // ---------- capacity path (identical for every mechanism with the same seed) ----------
 // Gatun Lake: ~425 km2, so 1 ft of level is ~130 Mm3. A transit draws ~0.2 Mm3 (Neopanamax with water-saving
@@ -152,13 +160,16 @@ function capacityPath(P,o,nDays){
  const r=rng(o.seed*7919+11),cap=new Array(nDays),level=new Array(nDays);
  let L=P.startLevel||86,down=0;
  for(let d=0;d<nDays;d++){
-  let c=P.cap;
+  const share=P.share||1,cap0=P.cap/share,min0=P.minCap/share;
+  let c=P.cap,tot=cap0;
   if(P.lake){
-   c=Math.round(P.minCap+(P.cap-P.minCap)*Math.min(1,Math.max(0,(L-79.5)/(84-79.5))));
-   const doy=(335+d)%365; // day 0 = 1 December
+   tot=Math.round(min0+(cap0-min0)*Math.min(1,Math.max(0,(L-79.5)/(84-79.5))));
+   if(P.capSchedule){for(const [dd,cc] of P.capSchedule)if(d>=dd)tot=cc}
+   c=Math.max(1,Math.round(tot*share));
+   const doy=((P.startDoy??335)+d)%365; // day 0 = 1 December unless the preset says otherwise
    const dry=doy<120||doy>=335; // Dec-Apr
    let inflow=(dry?(doy>=335?6.5:3.6):14)*(P.elnino?0.5:1)*Math.exp(0.35*gauss(r)-0.06);
-   const use=c*0.2+1.6;
+   const use=tot*0.2+1.6;
    L=Math.min(87.5,L+(inflow-use)/130);
   }
   if(P.disrupt){ // labor action, crane outage, storm closure: capacity drops 30-50% for 3-12 days
@@ -190,7 +201,7 @@ function makeShips(P,o,nDays){
 }
 
 function run(opt){
- const o=Object.assign(defaults(),opt||{}),P=PRESETS[o.preset];
+ const P=(opt&&opt.presetObj)||PRESETS[(opt&&opt.preset)||defaults().preset],o=Object.assign(defaults(),P.fit||{},opt||{});
  const nDays=o.warm+o.days+60,H=nDays*24;
  const {cap,level}=capacityPath(P,o,nDays),ships=makeShips(P,o,nDays);
  const mech=o.mech,notReadyP=o.notReady!=null?o.notReady:(P.kind==='port'?0.25:0.05);
@@ -208,7 +219,7 @@ function run(opt){
  const sorted=()=>sortCache||(sortCache=windows.filter(x=>!x.dead).sort((a,b)=>a.t-b.t));
  const firstAt=(ws,t0)=>{let lo=0,hi=ws.length;while(lo<hi){const m=(lo+hi)>>1;if(ws[m].t<t0)lo=m+1;else hi=m}return lo};
 
- const S={served:0,diverted:0,bumped:0,missed:0,wasted:0,revenue:0,paid:0,swaps:0,fuel:0,anchorH:0};
+ const S={prices:[],served:0,diverted:0,bumped:0,missed:0,wasted:0,revenue:0,paid:0,swaps:0,fuel:0,anchorH:0};
  const live=[];let nextShip=0;const anchor=[];// ships at anchor, arrival order
  const enroute=new Set();
  // per-ship weather state
@@ -287,10 +298,12 @@ function run(opt){
   const t0=t+o.lockH,ws=sorted().filter(x=>x.t>=t0&&x.holder);
   for(let pass=0;pass<60;pass++){let n=0;
    for(let i=0;i+1<ws.length;i++){const a=ws[i],b=ws[i+1],A=a.holder,B=b.holder;
-    if(B.w<=A.w*(1+o.tradeMargin))continue;
+    if(o.postedPrice){if(!(B.w>o.postedPrice&&A.w<o.postedPrice))continue}
+    else if(B.w*(1-(B.mk||0))<=A.w*(1+(A.mk||0))*(1+o.tradeMargin))continue;
+    if((A.yielded||0)+(b.t-a.t)>o.maxYieldH)continue;
     if(B.state!=='sail'&&B.state!=='anchor')continue;
     if(B.state==='sail'&&feasibleAt(B,t)+buffer(B)>a.t)continue;
-    const dt=b.t-a.t,price=(A.w+B.w)/2*dt;
+    const dt=b.t-a.t,price=(o.postedPrice||(A.w*(1+(A.mk||0))+B.w*(1-(B.mk||0)))/2)*dt;A.yielded=(A.yielded||0)+dt;
     a.holder=B;b.holder=A;A.win=b;B.win=a;A.cash+=price;B.cash-=price;S.paid+=A.counted?price:0;S.swaps+=A.counted?1:0;n++}
    if(!n)break}
  }
@@ -303,9 +316,10 @@ function run(opt){
   let i=ws.indexOf(sh.win,lo),cur=sh.win,pay=0;
   if(i<0)return{t:sh.win.t,pay:0};
   while(i>lo){const a=ws[i-1],A=a.holder;if(a.t<here)break;
-   if(A){if(A.state!=='sail'&&A.state!=='anchor')break;if(sh.w<=A.w*(1+o.tradeMargin))break;
-    const price=(A.w+sh.w)/2*(cur.t-a.t);pay+=price;
-    if(!dry){a.holder=sh;cur.holder=A;A.win=cur;sh.win=a;A.cash+=price;sh.cash-=price;S.paid+=A.counted?price:0;S.swaps+=A.counted?1:0}}
+   if(A){if(A.state!=='sail'&&A.state!=='anchor')break;if(o.postedPrice?!(sh.w>o.postedPrice&&A.w<o.postedPrice):sh.w*(1-(sh.mk||0))<=A.w*(1+(A.mk||0))*(1+o.tradeMargin))break;
+    if((A.yielded||0)+(cur.t-a.t)>o.maxYieldH)break;
+    const price=(o.postedPrice||(A.w*(1+(A.mk||0))+sh.w*(1-(sh.mk||0)))/2)*(cur.t-a.t);pay+=price;
+    if(!dry){A.yielded=(A.yielded||0)+(cur.t-a.t);a.holder=sh;cur.holder=A;A.win=cur;sh.win=a;A.cash+=price;sh.cash-=price;S.paid+=A.counted?price:0;S.swaps+=A.counted?1:0}}
    else if(!dry){cur.holder=null;a.holder=sh;sh.win=a}
    cur=dry?a:sh.win;i--}
   return{t:cur.t,pay}}
@@ -331,7 +345,7 @@ function run(opt){
   for(const sh of [...enroute]){if(sh.state!=='sail'&&sh.state!=='anchor')continue;
    const here=sh.state==='anchor'?t:feasibleAt(sh,t);let wait;
    // going another way costs more the further the ship has already come
-   let exit=sh.divertCost*(sh.state==='anchor'?1.5:1+0.5*(1-sh.rem/sh.dist)),stay;
+   let exit=sh.divertCost*o.divertScale*(sh.state==='anchor'?1.5:1+0.5*(1-sh.rem/sh.dist)),stay;
    if(mech==='market'&&sh.win){const b=buyUp(sh,t,true);stay=sh.w*Math.max(0,b.t-here)+b.pay;
     if(stay<=exit)continue;const sale=sellWindow(sh.win,t,true,sh);if(stay<=exit-sale.price)continue;
     const x=sh.win;release(sh);sellWindow(x,t,false,sh);divert(sh,t);continue}
@@ -343,30 +357,31 @@ function run(opt){
    if(sh.w*wait>exit)divert(sh,t)}
  }
  // ----- main loop
- const series=[];const step=1;const measuredFrom=o.warm*24,measuredTo=(o.warm+o.days)*24;
+ const series=[];let dayU={s:0,n:0};const step=1;const measuredFrom=o.warm*24,measuredTo=(o.warm+o.days)*24;
  for(let t=0;t<H;t+=step){
   const day=Math.floor(t/24);
-  if(t%24===0){if(t>=measuredFrom&&t<measuredTo)series.push({cap:cap[day],level:level[day],anchor:anchor.length,slow:[...enroute].filter(x=>x.state==='sail'&&!x.race&&x.win).length});announce(day,t);if(mech==='queue'||mech==='market'){remap(t);compact(t)}reconsider(t)}
+  if(t%24===0){if(t>=measuredFrom&&t<measuredTo)series.push({cap:cap[day],level:level[day],anchor:anchor.length,pool:pool.length,uWait:dayU.n?dayU.s/dayU.n:null,slow:[...enroute].filter(x=>x.state==='sail'&&!x.race&&x.win).length});dayU={s:0,n:0};announce(day,t);if(mech==='queue'||mech==='market'){remap(t);compact(t)}reconsider(t)}
   if(mech==='market'&&t%o.tradeEvery===0)trade(t);
   // departures
   while(nextShip<ships.length&&ships[nextShip].dep<t+step){const sh=ships[nextShip++];
+   if(o.markups&&o.markups[sh.type]){const pol=o.markups[sh.type],u=rr();let a=0,k=0;for(;k<pol.p.length-1;k++){a+=pol.p[k];if(u<a)break}sh.mk=pol.grid[k];sh.mkI=k}
    sh.state='sail';sh.rem=sh.dist;sh.cash=0;sh.fuel=0;sh.anch=0;sh.counted=sh.dep>=measuredFrom&&sh.dep<measuredTo;
    enroute.add(sh);buildTo(Math.floor(sh.ideal/24)+30);
    if(mech==='fcfs'){const estW=anchor.length/(assumed/24);sh.race=true;
-    if(sh.w*estW+sh.fa*o.fuelPrice*estW/24>sh.divertCost){divert(sh,t);continue}}
+    if(sh.w*estW+sh.fa*o.fuelPrice*estW/24>sh.divertCost*o.divertScale){divert(sh,t);continue}}
    else if(mech==='queue'){
     const x=assignEarliest(sh,sh.ideal+buffer(sh));
-    if(!x||sh.w*(x.t-sh.ideal)>sh.divertCost){divert(sh,t);continue}}
+    if(!x||sh.w*(x.t-sh.ideal)>sh.divertCost*o.divertScale){divert(sh,t);continue}}
    else if(mech==='market'){ // price the climb up the line before deciding to come at all
     const x=assignEarliest(sh,sh.ideal+buffer(sh));if(!x){divert(sh,t);continue}
-    const b=buyUp(sh,t,true);if(sh.w*(b.t-sh.ideal)+b.pay>sh.divertCost){divert(sh,t);continue}
+    const b=buyUp(sh,t,true);if(sh.w*(b.t-sh.ideal)+b.pay>sh.divertCost*o.divertScale){divert(sh,t);continue}
     buyUp(sh,t,false)}
    else if(mech==='book'){
     const x=assignEarliest(sh,sh.ideal+buffer(sh),y=>y.booked);
     const poolW=estPoolWait();
     if(x&&x.t-sh.ideal<=poolW+12){sh.booking=true}
     else{if(x)release(sh);sh.race=true;
-     if(sh.w*Math.min(poolW,x?x.t-sh.ideal:poolW)>sh.divertCost){divert(sh,t);continue}}}
+     if(sh.w*Math.min(poolW,x?x.t-sh.ideal:poolW)>sh.divertCost*o.divertScale){divert(sh,t);continue}}}
   }
   // sailing
   for(const sh of enroute){if(sh.state!=='sail')continue;
@@ -393,7 +408,7 @@ function run(opt){
     if(mech==='fcfs')sh=anchor[0]||null;
     else if(mech==='book'){// auction among the unbooked pool (and anyone waiting without a slot yet)
      if(pool.length){let best=null,b2=null;for(const a of pool){if(!best||a.w>best.w){b2=best;best=a}else if(!b2||a.w>b2.w)b2=a}
-      sh=best;const wait=estPoolWait();S.revenue+=best.counted?o.bidShade*best.w*Math.min(wait,240):0;best.cash-=o.bidShade*best.w*Math.min(wait,240)}}
+      sh=best;const wait=estPoolWait();if(best.counted)S.prices.push(o.bidShade*best.w*Math.min(wait,240));S.revenue+=best.counted?o.bidShade*best.w*Math.min(wait,240):0;best.cash-=o.bidShade*best.w*Math.min(wait,240)}}
     else{// standby: the anchored ship with the latest window (queue: earliest arrival) moves up
      let best=null;for(const a of anchor){const val=mech==='market'?a.w*((a.win?a.win.t:t+48)-t):-(a.arr);if(!best||val>best.v)best={a,v:val}}
      if(best){sh=best.a;if(sh.win){sh.win.holder=null;}}}
@@ -403,24 +418,26 @@ function run(opt){
    if(sh.win&&sh.win!==x){sh.win.holder=null}
    x.holder=sh;sh.win=x;sh.start=tx;sh.state='done';sh.end=tx;
    const ai=anchor.indexOf(sh);if(ai>=0)anchor.splice(ai,1);const pi=pool.indexOf(sh);if(pi>=0)pool.splice(pi,1);
-   enroute.delete(sh);sh.anch=tx-sh.arr;sh.fuel+=sh.fa*sh.anch/24;S.served+=sh.counted?1:0;
+   enroute.delete(sh);sh.anch=tx-sh.arr;if(mech==='book'&&!sh.booking||mech==='fcfs'){dayU.s+=sh.anch;dayU.n++}sh.fuel+=sh.fa*sh.anch/24;S.served+=sh.counted?1:0;
   }
  }
  // ----- results
  const out={opt:o,preset:P.label,mech:MECHS[mech],cap:cap.slice(o.warm,o.warm+o.days),level:P.lake?level.slice(o.warm,o.warm+o.days):null};
- const byType={};let unfinished=0,n=0,nDiv=0,timeC=0,fuelC=0,co2=0,divC=0,anchH=0,delay=0;const delays=[],costs=[];
+ const byType={};const anchs=[],recs=[];let unfinished=0,n=0,nDiv=0,timeC=0,fuelC=0,co2=0,divC=0,anchH=0,delay=0;const delays=[],costs=[];
  for(const sh of ships){if(!sh.counted||!sh.state)continue;
   const T=byType[sh.type]||(byType[sh.type]={n:0,div:0,delay:0,cost:0,net:0,anch:0,cash:0});
-  if(sh.state==='div'){nDiv++;T.div++;divC+=sh.divertCost;const c=sh.divertCost+sh.fuel*o.fuelPrice;T.cost+=c;T.net+=c;fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;costs.push(c);continue}
+  if(sh.state==='div'){nDiv++;T.div++;divC+=sh.divertCost;const c=sh.divertCost+sh.fuel*o.fuelPrice;if(o.records)recs.push({type:sh.type,mkI:sh.mkI,net:c-sh.cash});T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;costs.push(c);continue}
   if(sh.state!=='done'){ // still waiting when the run ends: charge the wait so far plus going another way
    n++;T.n++;unfinished++;const d=H-sh.ideal,c=sh.w*Math.max(0,d)+sh.divertCost+sh.fuel*(o.fuelPrice+o.carbonPrice*CO2_PER_T);
    timeC+=sh.w*Math.max(0,d);divC+=sh.divertCost;fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;delay+=d;delays.push(d);T.delay+=d;T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;costs.push(c-sh.cash);continue}
   n++;T.n++;const d=sh.start-sh.ideal;const fuel=sh.fuel*(o.fuelPrice+o.carbonPrice*CO2_PER_T);
   const c=sh.w*Math.max(0,d)+fuel;timeC+=sh.w*Math.max(0,d);fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;
-  anchH+=sh.anch;delay+=d;delays.push(d);T.delay+=d;T.anch+=sh.anch;T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;costs.push(c-sh.cash)}
+  anchs.push(sh.anch);if(o.records)recs.push({type:sh.type,mkI:sh.mkI,net:c-sh.cash});anchH+=sh.anch;delay+=d;delays.push(d);T.delay+=d;T.anch+=sh.anch;T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;costs.push(c-sh.cash)}
  delays.sort((a,b)=>a-b);const q=p=>delays.length?delays[Math.min(delays.length-1,Math.floor(p*delays.length))]:0;
  const N=n+nDiv;
- Object.assign(out,{series,unfinished,ships:N,served:n,diverted:nDiv,missed:S.missed,bumped:S.bumped,swaps:S.swaps,wasted:S.wasted,
+ anchs.sort((a,b)=>a-b);const qa=p=>anchs.length?anchs[Math.min(anchs.length-1,Math.floor(p*anchs.length))]:0;
+ const pr=S.prices.sort((a,b)=>a-b),qp=p=>pr.length?pr[Math.min(pr.length-1,Math.floor(p*pr.length))]:0;
+ Object.assign(out,{_delays:delays,_anchs:anchs,recs,anchorQ:{p50:qa(.5),p90:qa(.9),p95:qa(.95)},auction:{n:pr.length,p50:qp(.5),p95:qp(.95),max:pr.length?pr.at(-1):0},series,unfinished,ships:N,served:n,diverted:nDiv,missed:S.missed,bumped:S.bumped,swaps:S.swaps,wasted:S.wasted,
   meanDelayH:delay/n,p50DelayH:q(.5),p95DelayH:q(.95),anchorH:anchH/n,
   fuelT:(fuelC/o.fuelPrice)/N,co2T:co2/N,
   costPerShip:{time:timeC/N,fuel:fuelC/N,carbon:co2*o.carbonPrice/N,divert:divC/N,total:(timeC+fuelC+co2*o.carbonPrice+divC)/N},
@@ -429,7 +446,38 @@ function run(opt){
    meanDelayH:T.n?T.delay/T.n:0,anchorH:T.n?T.anch/T.n:0,netCostPerShip:(T.n+T.div)?T.net/(T.n+T.div):0,cashPerShip:(T.n+T.div)?T.cash/(T.n+T.div):0}]))});
  return out
 }
-return{run,PRESETS,MECHS,CLASSES,defaults,capacityPath}
+// The canal has two sets of locks that ships cannot swap between: Neopanamax (big container ships, LNG and
+// large gas carriers) and Panamax (everything that fits the 1914 locks). Each lane is its own bottleneck with
+// its own share of the daily slots, so we run them separately on one lake and add the results up.
+const LANES=[
+ {name:'Neopanamax',share:0.28,lambdaShare:0.27,mix:{container:.55,gas:.33,bulk:.08,tanker:.04}},
+ {name:'Panamax',share:0.72,lambdaShare:0.73,mix:{container:.2,bulk:.3,tanker:.26,gas:.1,roro:.14}},
+];
+function runLanes(opt){
+ const P=(opt&&opt.presetObj)||PRESETS[(opt&&opt.preset)||defaults().preset],o=Object.assign(defaults(),P.fit||{},opt||{});
+ if(!P.lanes)return run(opt);
+ const outs=LANES.map((L,i)=>run(Object.assign({},opt,{seed:o.seed*10+i,presetObj:Object.assign({},P,{share:L.share,
+   cap:P.cap*L.share,minCap:P.minCap*L.share,lambda:P.lambda*L.lambdaShare,mix:L.mix,lanes:false})})));
+ const N=outs.reduce((s,r)=>s+r.ships,0),wm=f=>outs.reduce((s,r)=>s+f(r)*r.ships,0)/N,sum=f=>outs.reduce((s,r)=>s+f(r),0);
+ const delays=outs.flatMap(r=>r._delays).sort((a,b)=>a-b),anchs=outs.flatMap(r=>r._anchs).sort((a,b)=>a-b);
+ const q=(a,p)=>a.length?a[Math.min(a.length-1,Math.floor(p*a.length))]:0;
+ const r0=outs[0],byType={};
+ for(const r of outs)for(const [k,T] of Object.entries(r.byType)){const m=T.n+T.diverted,B=byType[k]||(byType[k]={label:T.label,n:0,diverted:0,_m:0,meanDelayH:0,anchorH:0,netCostPerShip:0,cashPerShip:0});
+  B.meanDelayH=(B.meanDelayH*B.n+T.meanDelayH*T.n)/Math.max(1,B.n+T.n);B.anchorH=(B.anchorH*B.n+T.anchorH*T.n)/Math.max(1,B.n+T.n);
+  B.netCostPerShip=(B.netCostPerShip*B._m+T.netCostPerShip*m)/Math.max(1,B._m+m);B.cashPerShip=(B.cashPerShip*B._m+T.cashPerShip*m)/Math.max(1,B._m+m);
+  B.n+=T.n;B.diverted+=T.diverted;B._m+=m}
+ const prices=[];// auction stats: combine by max/quantile of lane quantiles (lanes keep their own lists)
+ return{opt:r0.opt,preset:P.label,mech:r0.mech,lanes:outs.map((r,i)=>({name:LANES[i].name,ships:r.ships,meanDelayH:r.meanDelayH,anchorH:r.anchorH,costPerShip:r.costPerShip.total,auction:r.auction})),
+  cap:r0.cap.map((c,i)=>c+outs[1].cap[i]),level:r0.level,
+  series:r0.series.map((d,i)=>({cap:d.cap+outs[1].series[i].cap,level:d.level,anchor:d.anchor+outs[1].series[i].anchor,slow:d.slow+outs[1].series[i].slow,pool:d.pool+outs[1].series[i].pool})),
+  ships:N,served:sum(r=>r.served),diverted:sum(r=>r.diverted),missed:sum(r=>r.missed),bumped:sum(r=>r.bumped),swaps:sum(r=>r.swaps),wasted:sum(r=>r.wasted),unfinished:sum(r=>r.unfinished),
+  meanDelayH:wm(r=>r.meanDelayH),p50DelayH:q(delays,.5),p95DelayH:q(delays,.95),anchorH:wm(r=>r.anchorH),anchorQ:{p50:q(anchs,.5),p90:q(anchs,.9),p95:q(anchs,.95)},
+  auction:{n:sum(r=>r.auction.n),p50:wm(r=>r.auction.p50),p95:Math.max(...outs.map(r=>r.auction.p95)),max:Math.max(...outs.map(r=>r.auction.max))},
+  fuelT:wm(r=>r.fuelT),co2T:wm(r=>r.co2T),
+  costPerShip:Object.fromEntries(Object.keys(r0.costPerShip).map(k=>[k,wm(r=>r.costPerShip[k])])),
+  revenuePerShip:wm(r=>r.revenuePerShip),paidBetweenShipsPerShip:wm(r=>r.paidBetweenShipsPerShip),byType,recs:outs.flatMap(r=>r.recs),_delays:delays,_anchs:anchs}
+}
+return{run:runLanes,runOne:run,PRESETS,MECHS,CLASSES,LANES,defaults,capacityPath}
 })();
 if(typeof module!=='undefined')module.exports=Ports;
 </script>
@@ -438,7 +486,7 @@ if(typeof module!=='undefined')module.exports=Ports;
 const $=id=>document.getElementById(id);
 const MECH=[['fcfs','First come, first served','--s5'],['queue','Virtual queue, no money','--s6'],['book','Booking + daily auction','--s7'],['market','Tradeable slots, pay who yields','--s8']];
 const PARTS=[['time','Time','--s1'],['fuel','Fuel','--s2'],['divert','Turned away','--s3'],['carbon','Carbon','--s4']];
-const PRESETS={canal:'Panama Canal, normal year',drought:'Panama Canal, El Niño dry season',port:'Container port, congested'};
+const PRESETS={canal:'Panama Canal, normal year',drought:'Panama Canal, El Niño dry season',replay2023:'Panama Canal, 2023–24 drought replay',port:'Container port, congested'};
 $('preset').innerHTML=Object.entries(PRESETS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');$('preset').value='drought';
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const money=x=>'$'+(Math.abs(x)>=1e6?(x/1e6).toFixed(2)+'M':Math.round(x/1000)+'k');
@@ -450,9 +498,9 @@ const worker=new Worker(URL.createObjectURL(new Blob([$('engine-src').textConten
 onmessage=e=>{const o=e.data;for(const m of o.mechs){const r=Ports.run(Object.assign({},o.opt,{mech:m}));postMessage({m,r})}postMessage({done:true})}`],{type:'text/javascript'})));
 let res={};
 function run(){
- const opt={preset:$('preset').value,carbonPrice:+$('carbon').value||0,forecast:$('forecast').value,rights:$('rights').value,tradeMargin:+$('margin').value,seed:+$('seed').value||1};
+ const opt={preset:$('preset').value,carbonPrice:+$('carbon').value||0,forecast:$('forecast').value,rights:$('rights').value,tradeMargin:+$('margin').value,postedPrice:+$('posted').value,maxYieldH:+$('yieldcap').value,seed:+$('seed').value||1};
  res={};$('go').disabled=true;$('status').textContent='Running 1 of 4: '+MECH[0][1]+'…';
- worker.onmessage=e=>{if(e.data.done){$('go').disabled=false;$('status').textContent='Done. '+(res.market?res.market.ships:0)+' ships per rule over 120 days.';draw();return}
+ worker.onmessage=e=>{if(e.data.done){$('go').disabled=false;$('status').textContent='Done. '+(res.market?res.market.ships:0)+' ships per rule over '+res.market.series.length+' days.';draw();return}
   res[e.data.m]=e.data.r;const i=Object.keys(res).length;if(i<4)$('status').textContent=`Running ${i+1} of 4: ${MECH[i][1]}…`;draw()};
  worker.postMessage({opt,mechs:MECH.map(m=>m[0])});
 }
@@ -470,9 +518,9 @@ function draw(){
    [Math.round(100*(1-m.co2T/f.co2T))+'%','less CO₂ per ship']].map(([a,b])=>`<div><b>${a}</b>${b}</div>`).join('');
   $('headline').textContent=cut>0.2?`Tradeable slots cut the cost of this bottleneck by ${Math.round(100*cut)}%`:`Here, knowing your slot early matters more than trading it`}
  lines($('anch'),have.map(([k,n,c])=>({n,c,ys:res[k].series.map(d=>d.anchor)})),'ships');
- const s0=res[have[0][0]];const lake=s0.level&&$('preset').value!=='port';
- $('capTitle').textContent=lake?'Lake level and daily transits':'Daily berth windows';
- $('capLede').textContent=lake?'Gatun Lake level (feet) sets how many transits a day the canal can afford.':'Windows per day; disruptions cut it for days at a time.';
+ const s0=res[have[0][0]];const pv=$('preset').value,lake=s0.level&&pv!=='port'&&pv!=='replay2023';
+ $('capTitle').textContent=lake?'Lake level and daily transits':pv==='replay2023'?'Daily transit limits, July 2023 to Sept 2024':'Daily berth windows';
+ $('capLede').textContent=lake?'Gatun Lake level (feet) sets how many transits a day the canal can afford.':pv==='replay2023'?'The limits the canal actually announced, from 34 down to 22 and back to 36.':'Windows per day; disruptions cut it for days at a time.';
  lines($('cap'),[{n:'Slots per day',c:'--s1',ys:s0.series.map(d=>d.cap)}].concat(lake?[{n:'Lake level, ft',c:'--s2',ys:s0.series.map(d=>d.level),own:true}]:[]),'');
  const types=Object.keys(s0.byType);
  $('types').innerHTML=`<tr><th>Ship type</th>${have.map(m=>`<th>${m[1]}</th>`).join('')}</tr>`+types.map(t=>`<tr><td>${esc(s0.byType[t].label)}</td>${have.map(([k])=>{const b=res[k].byType[t];return`<td>${money(b.netCostPerShip)}<br><span class="note">${Math.round(b.meanDelayH)} h late${Math.abs(b.cashPerShip)>500?', '+(b.cashPerShip>0?'paid ':'pays ')+money(Math.abs(b.cashPerShip)):''}</span></td>`}).join('')}</tr>`).join('');
@@ -482,7 +530,7 @@ function lines(svg,ser,unit){
  const main=ser.filter(s=>!s.own),own=ser.filter(s=>s.own);
  const ymax=Math.max(1,...main.flatMap(s=>s.ys))*1.08,x=i=>L+(W-L-R)*i/(n-1),y=v=>T+(H-T-B)*(1-v/ymax);
  let g='';for(let k=0;k<=4;k++){const v=ymax*k/4;g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${Math.round(v)}</text>`}
- for(let d=0;d<n;d+=30)g+=`<text x="${x(d)}" y="${H-6}" text-anchor="middle">day ${d}</text>`;
+ const st=Math.max(30,Math.ceil(n*70/(W-L-R)/30)*30);for(let d=0;d<n;d+=st)g+=`<text x="${x(d)}" y="${H-6}" text-anchor="middle">day ${d}</text>`;
  const ends=[];
  for(const s of main){g+=`<path d="${s.ys.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+','+y(v).toFixed(1)).join('')}" fill="none" stroke="var(${s.c})" stroke-width="2"/>`;ends.push({y:y(s.ys[n-1]),n:s.n,c:s.c})}
  for(const s of own){const lo=Math.min(...s.ys)-0.5,hi=Math.max(...s.ys)+0.5,yy=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));

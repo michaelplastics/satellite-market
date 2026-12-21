@@ -19,12 +19,18 @@ const CLASSES={
 };
 
 const PRESETS={
- canal:{label:'Panama Canal (lock transits)',kind:'canal',cap:36,minCap:22,lambda:35.5,
+ // fit: tools/fit.js against the 2024-25 anchorage study, ACP auction prices and the 2023 drought (see fit.json)
+ canal:{label:'Panama Canal (lock transits)',kind:'canal',cap:36,minCap:22,lambda:36,fit:{divertScale:2,bidShade:0.4},
   mix:{container:.32,bulk:.24,tanker:.2,gas:.17,roro:.07},distNm:[1200,7000],
-  divertDays:[6,16],lake:true,elnino:false,startLevel:87.5,disrupt:0},
- drought:{label:'Panama Canal, El Niño dry season',kind:'canal',cap:36,minCap:22,lambda:35.5,
+  divertDays:[6,16],lake:true,elnino:false,startLevel:87.5,disrupt:0,lanes:true},
+ drought:{label:'Panama Canal, El Niño dry season',kind:'canal',cap:36,minCap:22,lambda:36,fit:{divertScale:2,bidShade:0.4},
   mix:{container:.32,bulk:.24,tanker:.2,gas:.17,roro:.07},distNm:[1200,7000],
-  divertDays:[6,16],lake:true,elnino:true,startLevel:84.5,disrupt:0},
+  divertDays:[6,16],lake:true,elnino:true,startLevel:84.5,disrupt:0,lanes:true},
+ // Replay of the 2023-24 drought with the canal's announced daily transit limits (day 0 = 1 July 2023).
+ // Sources: ADB working paper 822 (limits through Jan 2024), Ballast/ACP (22-24 at the Feb-Mar 2024 low, 35-36 by Aug 2024).
+ replay2023:{label:'Panama Canal, 2023-24 drought replay',kind:'canal',cap:36,minCap:22,lambda:36,lanes:true,fit:{divertScale:2,bidShade:0.4,bookFrac:0.65,warm:5,days:420},
+  mix:{container:.32,bulk:.24,tanker:.2,gas:.17,roro:.07},distNm:[1200,7000],divertDays:[6,16],lake:true,elnino:true,startLevel:82,startDoy:181,disrupt:0,
+  capSchedule:[[0,34],[29,32],[125,25],[130,24],[153,22],[199,24],[244,27],[319,31],[350,32],[380,35],[428,36]]},
  port:{label:'Container port (San Pedro Bay style)',kind:'port',cap:6,minCap:3,lambda:5.75,
   mix:{container:.82,roro:.1,tanker:.08},distNm:[2500,6000],
   divertDays:[2,5],lake:false,elnino:false,disrupt:0.012},
@@ -39,7 +45,7 @@ const MECHS={
 
 function defaults(){return{preset:'drought',mech:'market',rights:'position',seed:1,days:120,warm:15,
  fuelPrice:620,carbonPrice:0,weather:0.10,annDays:14,lockH:12,bookFrac:0.75,shockP:0.3,bidShade:0.6,
- tradeEvery:6,notReady:null,forecast:'persist',tradeMargin:0.02,noticeH:Infinity}}
+ tradeEvery:6,notReady:null,forecast:'persist',tradeMargin:0.02,noticeH:Infinity,maxYieldH:Infinity,markups:null,records:false,postedPrice:0,divertScale:1}}
 
 // ---------- capacity path (identical for every mechanism with the same seed) ----------
 // Gatun Lake: ~425 km2, so 1 ft of level is ~130 Mm3. A transit draws ~0.2 Mm3 (Neopanamax with water-saving
@@ -49,13 +55,16 @@ function capacityPath(P,o,nDays){
  const r=rng(o.seed*7919+11),cap=new Array(nDays),level=new Array(nDays);
  let L=P.startLevel||86,down=0;
  for(let d=0;d<nDays;d++){
-  let c=P.cap;
+  const share=P.share||1,cap0=P.cap/share,min0=P.minCap/share;
+  let c=P.cap,tot=cap0;
   if(P.lake){
-   c=Math.round(P.minCap+(P.cap-P.minCap)*Math.min(1,Math.max(0,(L-79.5)/(84-79.5))));
-   const doy=(335+d)%365; // day 0 = 1 December
+   tot=Math.round(min0+(cap0-min0)*Math.min(1,Math.max(0,(L-79.5)/(84-79.5))));
+   if(P.capSchedule){for(const [dd,cc] of P.capSchedule)if(d>=dd)tot=cc}
+   c=Math.max(1,Math.round(tot*share));
+   const doy=((P.startDoy??335)+d)%365; // day 0 = 1 December unless the preset says otherwise
    const dry=doy<120||doy>=335; // Dec-Apr
    let inflow=(dry?(doy>=335?6.5:3.6):14)*(P.elnino?0.5:1)*Math.exp(0.35*gauss(r)-0.06);
-   const use=c*0.2+1.6;
+   const use=tot*0.2+1.6;
    L=Math.min(87.5,L+(inflow-use)/130);
   }
   if(P.disrupt){ // labor action, crane outage, storm closure: capacity drops 30-50% for 3-12 days
@@ -87,7 +96,7 @@ function makeShips(P,o,nDays){
 }
 
 function run(opt){
- const o=Object.assign(defaults(),opt||{}),P=PRESETS[o.preset];
+ const P=(opt&&opt.presetObj)||PRESETS[(opt&&opt.preset)||defaults().preset],o=Object.assign(defaults(),P.fit||{},opt||{});
  const nDays=o.warm+o.days+60,H=nDays*24;
  const {cap,level}=capacityPath(P,o,nDays),ships=makeShips(P,o,nDays);
  const mech=o.mech,notReadyP=o.notReady!=null?o.notReady:(P.kind==='port'?0.25:0.05);
@@ -105,7 +114,7 @@ function run(opt){
  const sorted=()=>sortCache||(sortCache=windows.filter(x=>!x.dead).sort((a,b)=>a.t-b.t));
  const firstAt=(ws,t0)=>{let lo=0,hi=ws.length;while(lo<hi){const m=(lo+hi)>>1;if(ws[m].t<t0)lo=m+1;else hi=m}return lo};
 
- const S={served:0,diverted:0,bumped:0,missed:0,wasted:0,revenue:0,paid:0,swaps:0,fuel:0,anchorH:0};
+ const S={prices:[],served:0,diverted:0,bumped:0,missed:0,wasted:0,revenue:0,paid:0,swaps:0,fuel:0,anchorH:0};
  const live=[];let nextShip=0;const anchor=[];// ships at anchor, arrival order
  const enroute=new Set();
  // per-ship weather state
@@ -184,10 +193,12 @@ function run(opt){
   const t0=t+o.lockH,ws=sorted().filter(x=>x.t>=t0&&x.holder);
   for(let pass=0;pass<60;pass++){let n=0;
    for(let i=0;i+1<ws.length;i++){const a=ws[i],b=ws[i+1],A=a.holder,B=b.holder;
-    if(B.w<=A.w*(1+o.tradeMargin))continue;
+    if(o.postedPrice){if(!(B.w>o.postedPrice&&A.w<o.postedPrice))continue}
+    else if(B.w*(1-(B.mk||0))<=A.w*(1+(A.mk||0))*(1+o.tradeMargin))continue;
+    if((A.yielded||0)+(b.t-a.t)>o.maxYieldH)continue;
     if(B.state!=='sail'&&B.state!=='anchor')continue;
     if(B.state==='sail'&&feasibleAt(B,t)+buffer(B)>a.t)continue;
-    const dt=b.t-a.t,price=(A.w+B.w)/2*dt;
+    const dt=b.t-a.t,price=(o.postedPrice||(A.w*(1+(A.mk||0))+B.w*(1-(B.mk||0)))/2)*dt;A.yielded=(A.yielded||0)+dt;
     a.holder=B;b.holder=A;A.win=b;B.win=a;A.cash+=price;B.cash-=price;S.paid+=A.counted?price:0;S.swaps+=A.counted?1:0;n++}
    if(!n)break}
  }
@@ -200,9 +211,10 @@ function run(opt){
   let i=ws.indexOf(sh.win,lo),cur=sh.win,pay=0;
   if(i<0)return{t:sh.win.t,pay:0};
   while(i>lo){const a=ws[i-1],A=a.holder;if(a.t<here)break;
-   if(A){if(A.state!=='sail'&&A.state!=='anchor')break;if(sh.w<=A.w*(1+o.tradeMargin))break;
-    const price=(A.w+sh.w)/2*(cur.t-a.t);pay+=price;
-    if(!dry){a.holder=sh;cur.holder=A;A.win=cur;sh.win=a;A.cash+=price;sh.cash-=price;S.paid+=A.counted?price:0;S.swaps+=A.counted?1:0}}
+   if(A){if(A.state!=='sail'&&A.state!=='anchor')break;if(o.postedPrice?!(sh.w>o.postedPrice&&A.w<o.postedPrice):sh.w*(1-(sh.mk||0))<=A.w*(1+(A.mk||0))*(1+o.tradeMargin))break;
+    if((A.yielded||0)+(cur.t-a.t)>o.maxYieldH)break;
+    const price=(o.postedPrice||(A.w*(1+(A.mk||0))+sh.w*(1-(sh.mk||0)))/2)*(cur.t-a.t);pay+=price;
+    if(!dry){A.yielded=(A.yielded||0)+(cur.t-a.t);a.holder=sh;cur.holder=A;A.win=cur;sh.win=a;A.cash+=price;sh.cash-=price;S.paid+=A.counted?price:0;S.swaps+=A.counted?1:0}}
    else if(!dry){cur.holder=null;a.holder=sh;sh.win=a}
    cur=dry?a:sh.win;i--}
   return{t:cur.t,pay}}
@@ -228,7 +240,7 @@ function run(opt){
   for(const sh of [...enroute]){if(sh.state!=='sail'&&sh.state!=='anchor')continue;
    const here=sh.state==='anchor'?t:feasibleAt(sh,t);let wait;
    // going another way costs more the further the ship has already come
-   let exit=sh.divertCost*(sh.state==='anchor'?1.5:1+0.5*(1-sh.rem/sh.dist)),stay;
+   let exit=sh.divertCost*o.divertScale*(sh.state==='anchor'?1.5:1+0.5*(1-sh.rem/sh.dist)),stay;
    if(mech==='market'&&sh.win){const b=buyUp(sh,t,true);stay=sh.w*Math.max(0,b.t-here)+b.pay;
     if(stay<=exit)continue;const sale=sellWindow(sh.win,t,true,sh);if(stay<=exit-sale.price)continue;
     const x=sh.win;release(sh);sellWindow(x,t,false,sh);divert(sh,t);continue}
@@ -240,30 +252,31 @@ function run(opt){
    if(sh.w*wait>exit)divert(sh,t)}
  }
  // ----- main loop
- const series=[];const step=1;const measuredFrom=o.warm*24,measuredTo=(o.warm+o.days)*24;
+ const series=[];let dayU={s:0,n:0};const step=1;const measuredFrom=o.warm*24,measuredTo=(o.warm+o.days)*24;
  for(let t=0;t<H;t+=step){
   const day=Math.floor(t/24);
-  if(t%24===0){if(t>=measuredFrom&&t<measuredTo)series.push({cap:cap[day],level:level[day],anchor:anchor.length,slow:[...enroute].filter(x=>x.state==='sail'&&!x.race&&x.win).length});announce(day,t);if(mech==='queue'||mech==='market'){remap(t);compact(t)}reconsider(t)}
+  if(t%24===0){if(t>=measuredFrom&&t<measuredTo)series.push({cap:cap[day],level:level[day],anchor:anchor.length,pool:pool.length,uWait:dayU.n?dayU.s/dayU.n:null,slow:[...enroute].filter(x=>x.state==='sail'&&!x.race&&x.win).length});dayU={s:0,n:0};announce(day,t);if(mech==='queue'||mech==='market'){remap(t);compact(t)}reconsider(t)}
   if(mech==='market'&&t%o.tradeEvery===0)trade(t);
   // departures
   while(nextShip<ships.length&&ships[nextShip].dep<t+step){const sh=ships[nextShip++];
+   if(o.markups&&o.markups[sh.type]){const pol=o.markups[sh.type],u=rr();let a=0,k=0;for(;k<pol.p.length-1;k++){a+=pol.p[k];if(u<a)break}sh.mk=pol.grid[k];sh.mkI=k}
    sh.state='sail';sh.rem=sh.dist;sh.cash=0;sh.fuel=0;sh.anch=0;sh.counted=sh.dep>=measuredFrom&&sh.dep<measuredTo;
    enroute.add(sh);buildTo(Math.floor(sh.ideal/24)+30);
    if(mech==='fcfs'){const estW=anchor.length/(assumed/24);sh.race=true;
-    if(sh.w*estW+sh.fa*o.fuelPrice*estW/24>sh.divertCost){divert(sh,t);continue}}
+    if(sh.w*estW+sh.fa*o.fuelPrice*estW/24>sh.divertCost*o.divertScale){divert(sh,t);continue}}
    else if(mech==='queue'){
     const x=assignEarliest(sh,sh.ideal+buffer(sh));
-    if(!x||sh.w*(x.t-sh.ideal)>sh.divertCost){divert(sh,t);continue}}
+    if(!x||sh.w*(x.t-sh.ideal)>sh.divertCost*o.divertScale){divert(sh,t);continue}}
    else if(mech==='market'){ // price the climb up the line before deciding to come at all
     const x=assignEarliest(sh,sh.ideal+buffer(sh));if(!x){divert(sh,t);continue}
-    const b=buyUp(sh,t,true);if(sh.w*(b.t-sh.ideal)+b.pay>sh.divertCost){divert(sh,t);continue}
+    const b=buyUp(sh,t,true);if(sh.w*(b.t-sh.ideal)+b.pay>sh.divertCost*o.divertScale){divert(sh,t);continue}
     buyUp(sh,t,false)}
    else if(mech==='book'){
     const x=assignEarliest(sh,sh.ideal+buffer(sh),y=>y.booked);
     const poolW=estPoolWait();
     if(x&&x.t-sh.ideal<=poolW+12){sh.booking=true}
     else{if(x)release(sh);sh.race=true;
-     if(sh.w*Math.min(poolW,x?x.t-sh.ideal:poolW)>sh.divertCost){divert(sh,t);continue}}}
+     if(sh.w*Math.min(poolW,x?x.t-sh.ideal:poolW)>sh.divertCost*o.divertScale){divert(sh,t);continue}}}
   }
   // sailing
   for(const sh of enroute){if(sh.state!=='sail')continue;
@@ -290,7 +303,7 @@ function run(opt){
     if(mech==='fcfs')sh=anchor[0]||null;
     else if(mech==='book'){// auction among the unbooked pool (and anyone waiting without a slot yet)
      if(pool.length){let best=null,b2=null;for(const a of pool){if(!best||a.w>best.w){b2=best;best=a}else if(!b2||a.w>b2.w)b2=a}
-      sh=best;const wait=estPoolWait();S.revenue+=best.counted?o.bidShade*best.w*Math.min(wait,240):0;best.cash-=o.bidShade*best.w*Math.min(wait,240)}}
+      sh=best;const wait=estPoolWait();if(best.counted)S.prices.push(o.bidShade*best.w*Math.min(wait,240));S.revenue+=best.counted?o.bidShade*best.w*Math.min(wait,240):0;best.cash-=o.bidShade*best.w*Math.min(wait,240)}}
     else{// standby: the anchored ship with the latest window (queue: earliest arrival) moves up
      let best=null;for(const a of anchor){const val=mech==='market'?a.w*((a.win?a.win.t:t+48)-t):-(a.arr);if(!best||val>best.v)best={a,v:val}}
      if(best){sh=best.a;if(sh.win){sh.win.holder=null;}}}
@@ -300,24 +313,26 @@ function run(opt){
    if(sh.win&&sh.win!==x){sh.win.holder=null}
    x.holder=sh;sh.win=x;sh.start=tx;sh.state='done';sh.end=tx;
    const ai=anchor.indexOf(sh);if(ai>=0)anchor.splice(ai,1);const pi=pool.indexOf(sh);if(pi>=0)pool.splice(pi,1);
-   enroute.delete(sh);sh.anch=tx-sh.arr;sh.fuel+=sh.fa*sh.anch/24;S.served+=sh.counted?1:0;
+   enroute.delete(sh);sh.anch=tx-sh.arr;if(mech==='book'&&!sh.booking||mech==='fcfs'){dayU.s+=sh.anch;dayU.n++}sh.fuel+=sh.fa*sh.anch/24;S.served+=sh.counted?1:0;
   }
  }
  // ----- results
  const out={opt:o,preset:P.label,mech:MECHS[mech],cap:cap.slice(o.warm,o.warm+o.days),level:P.lake?level.slice(o.warm,o.warm+o.days):null};
- const byType={};let unfinished=0,n=0,nDiv=0,timeC=0,fuelC=0,co2=0,divC=0,anchH=0,delay=0;const delays=[],costs=[];
+ const byType={};const anchs=[],recs=[];let unfinished=0,n=0,nDiv=0,timeC=0,fuelC=0,co2=0,divC=0,anchH=0,delay=0;const delays=[],costs=[];
  for(const sh of ships){if(!sh.counted||!sh.state)continue;
   const T=byType[sh.type]||(byType[sh.type]={n:0,div:0,delay:0,cost:0,net:0,anch:0,cash:0});
-  if(sh.state==='div'){nDiv++;T.div++;divC+=sh.divertCost;const c=sh.divertCost+sh.fuel*o.fuelPrice;T.cost+=c;T.net+=c;fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;costs.push(c);continue}
+  if(sh.state==='div'){nDiv++;T.div++;divC+=sh.divertCost;const c=sh.divertCost+sh.fuel*o.fuelPrice;if(o.records)recs.push({type:sh.type,mkI:sh.mkI,net:c-sh.cash});T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;costs.push(c);continue}
   if(sh.state!=='done'){ // still waiting when the run ends: charge the wait so far plus going another way
    n++;T.n++;unfinished++;const d=H-sh.ideal,c=sh.w*Math.max(0,d)+sh.divertCost+sh.fuel*(o.fuelPrice+o.carbonPrice*CO2_PER_T);
    timeC+=sh.w*Math.max(0,d);divC+=sh.divertCost;fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;delay+=d;delays.push(d);T.delay+=d;T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;costs.push(c-sh.cash);continue}
   n++;T.n++;const d=sh.start-sh.ideal;const fuel=sh.fuel*(o.fuelPrice+o.carbonPrice*CO2_PER_T);
   const c=sh.w*Math.max(0,d)+fuel;timeC+=sh.w*Math.max(0,d);fuelC+=sh.fuel*o.fuelPrice;co2+=sh.fuel*CO2_PER_T;
-  anchH+=sh.anch;delay+=d;delays.push(d);T.delay+=d;T.anch+=sh.anch;T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;costs.push(c-sh.cash)}
+  anchs.push(sh.anch);if(o.records)recs.push({type:sh.type,mkI:sh.mkI,net:c-sh.cash});anchH+=sh.anch;delay+=d;delays.push(d);T.delay+=d;T.anch+=sh.anch;T.cost+=c;T.net+=c-sh.cash;T.cash+=sh.cash;costs.push(c-sh.cash)}
  delays.sort((a,b)=>a-b);const q=p=>delays.length?delays[Math.min(delays.length-1,Math.floor(p*delays.length))]:0;
  const N=n+nDiv;
- Object.assign(out,{series,unfinished,ships:N,served:n,diverted:nDiv,missed:S.missed,bumped:S.bumped,swaps:S.swaps,wasted:S.wasted,
+ anchs.sort((a,b)=>a-b);const qa=p=>anchs.length?anchs[Math.min(anchs.length-1,Math.floor(p*anchs.length))]:0;
+ const pr=S.prices.sort((a,b)=>a-b),qp=p=>pr.length?pr[Math.min(pr.length-1,Math.floor(p*pr.length))]:0;
+ Object.assign(out,{_delays:delays,_anchs:anchs,recs,anchorQ:{p50:qa(.5),p90:qa(.9),p95:qa(.95)},auction:{n:pr.length,p50:qp(.5),p95:qp(.95),max:pr.length?pr.at(-1):0},series,unfinished,ships:N,served:n,diverted:nDiv,missed:S.missed,bumped:S.bumped,swaps:S.swaps,wasted:S.wasted,
   meanDelayH:delay/n,p50DelayH:q(.5),p95DelayH:q(.95),anchorH:anchH/n,
   fuelT:(fuelC/o.fuelPrice)/N,co2T:co2/N,
   costPerShip:{time:timeC/N,fuel:fuelC/N,carbon:co2*o.carbonPrice/N,divert:divC/N,total:(timeC+fuelC+co2*o.carbonPrice+divC)/N},
@@ -326,6 +341,37 @@ function run(opt){
    meanDelayH:T.n?T.delay/T.n:0,anchorH:T.n?T.anch/T.n:0,netCostPerShip:(T.n+T.div)?T.net/(T.n+T.div):0,cashPerShip:(T.n+T.div)?T.cash/(T.n+T.div):0}]))});
  return out
 }
-return{run,PRESETS,MECHS,CLASSES,defaults,capacityPath}
+// The canal has two sets of locks that ships cannot swap between: Neopanamax (big container ships, LNG and
+// large gas carriers) and Panamax (everything that fits the 1914 locks). Each lane is its own bottleneck with
+// its own share of the daily slots, so we run them separately on one lake and add the results up.
+const LANES=[
+ {name:'Neopanamax',share:0.28,lambdaShare:0.27,mix:{container:.55,gas:.33,bulk:.08,tanker:.04}},
+ {name:'Panamax',share:0.72,lambdaShare:0.73,mix:{container:.2,bulk:.3,tanker:.26,gas:.1,roro:.14}},
+];
+function runLanes(opt){
+ const P=(opt&&opt.presetObj)||PRESETS[(opt&&opt.preset)||defaults().preset],o=Object.assign(defaults(),P.fit||{},opt||{});
+ if(!P.lanes)return run(opt);
+ const outs=LANES.map((L,i)=>run(Object.assign({},opt,{seed:o.seed*10+i,presetObj:Object.assign({},P,{share:L.share,
+   cap:P.cap*L.share,minCap:P.minCap*L.share,lambda:P.lambda*L.lambdaShare,mix:L.mix,lanes:false})})));
+ const N=outs.reduce((s,r)=>s+r.ships,0),wm=f=>outs.reduce((s,r)=>s+f(r)*r.ships,0)/N,sum=f=>outs.reduce((s,r)=>s+f(r),0);
+ const delays=outs.flatMap(r=>r._delays).sort((a,b)=>a-b),anchs=outs.flatMap(r=>r._anchs).sort((a,b)=>a-b);
+ const q=(a,p)=>a.length?a[Math.min(a.length-1,Math.floor(p*a.length))]:0;
+ const r0=outs[0],byType={};
+ for(const r of outs)for(const [k,T] of Object.entries(r.byType)){const m=T.n+T.diverted,B=byType[k]||(byType[k]={label:T.label,n:0,diverted:0,_m:0,meanDelayH:0,anchorH:0,netCostPerShip:0,cashPerShip:0});
+  B.meanDelayH=(B.meanDelayH*B.n+T.meanDelayH*T.n)/Math.max(1,B.n+T.n);B.anchorH=(B.anchorH*B.n+T.anchorH*T.n)/Math.max(1,B.n+T.n);
+  B.netCostPerShip=(B.netCostPerShip*B._m+T.netCostPerShip*m)/Math.max(1,B._m+m);B.cashPerShip=(B.cashPerShip*B._m+T.cashPerShip*m)/Math.max(1,B._m+m);
+  B.n+=T.n;B.diverted+=T.diverted;B._m+=m}
+ const prices=[];// auction stats: combine by max/quantile of lane quantiles (lanes keep their own lists)
+ return{opt:r0.opt,preset:P.label,mech:r0.mech,lanes:outs.map((r,i)=>({name:LANES[i].name,ships:r.ships,meanDelayH:r.meanDelayH,anchorH:r.anchorH,costPerShip:r.costPerShip.total,auction:r.auction})),
+  cap:r0.cap.map((c,i)=>c+outs[1].cap[i]),level:r0.level,
+  series:r0.series.map((d,i)=>({cap:d.cap+outs[1].series[i].cap,level:d.level,anchor:d.anchor+outs[1].series[i].anchor,slow:d.slow+outs[1].series[i].slow,pool:d.pool+outs[1].series[i].pool})),
+  ships:N,served:sum(r=>r.served),diverted:sum(r=>r.diverted),missed:sum(r=>r.missed),bumped:sum(r=>r.bumped),swaps:sum(r=>r.swaps),wasted:sum(r=>r.wasted),unfinished:sum(r=>r.unfinished),
+  meanDelayH:wm(r=>r.meanDelayH),p50DelayH:q(delays,.5),p95DelayH:q(delays,.95),anchorH:wm(r=>r.anchorH),anchorQ:{p50:q(anchs,.5),p90:q(anchs,.9),p95:q(anchs,.95)},
+  auction:{n:sum(r=>r.auction.n),p50:wm(r=>r.auction.p50),p95:Math.max(...outs.map(r=>r.auction.p95)),max:Math.max(...outs.map(r=>r.auction.max))},
+  fuelT:wm(r=>r.fuelT),co2T:wm(r=>r.co2T),
+  costPerShip:Object.fromEntries(Object.keys(r0.costPerShip).map(k=>[k,wm(r=>r.costPerShip[k])])),
+  revenuePerShip:wm(r=>r.revenuePerShip),paidBetweenShipsPerShip:wm(r=>r.paidBetweenShipsPerShip),byType,recs:outs.flatMap(r=>r.recs),_delays:delays,_anchs:anchs}
+}
+return{run:runLanes,runOne:run,PRESETS,MECHS,CLASSES,LANES,defaults,capacityPath}
 })();
 if(typeof module!=='undefined')module.exports=Ports;
