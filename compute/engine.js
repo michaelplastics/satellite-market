@@ -45,7 +45,7 @@ function defaults(){return{preset:'venus',scenario:'normal',mech:'quota',seed:1,
  ckptMin:60,restartMin:5,repairH:12,nodeFailPerDay:0.0138,// checkpoint interval, restart overhead, node repair, failure rate (fitted)
  drainH:2,usable:1,quotaSoft:1,// quotaSoft (fitted): a team may run up to this multiple of its quota, or one job of any size when it runs nothing
  spotDiscount:0.6,// a job blocked this long stops jobs behind it from jumping ahead; spot price discount
- tradeEvery:10,tradeMargin:0.02,maxYieldH:Infinity,postedPrice:0,markups:null,notReady:0,expiry:true,holdMin:30,
+ tradeEvery:10,ladderTries:20,tradeMargin:0.02,maxYieldH:Infinity,postedPrice:0,markups:null,notReady:0,expiry:true,holdMin:30,
  trace:null,records:false}}
 
 function run(opt){
@@ -190,18 +190,24 @@ function run(opt){
  // delayed by the behind job's footprint and the one behind gains the ahead job's footprint (c-mu rule).
  const mk=jb=>jb.mk||0;
  function wants(A,B){// does B (behind) buy A's place?
-  const fA=fp(A),fB=fp(B);
+  // B can gain at most the wait it still faces (a small job behind a big one is often backfilled anyway)
+  // and once it has bought that much (since the last plan), passing more jobs gains it nothing more
+  if(B.boughtAt!==planAt){B.boughtAt=planAt;B.bought=0}
+  const fB=fp(B),wB=planCache&&planCache.get(B),fA=Math.min(fp(A),wB!=null?Math.max(0,wB/60-B.bought):Infinity);
+  if(fA<=0)return 0;
   // a posted price leaves nothing to haggle over: yield iff your hour is worth less than p, buy iff the gain beats p (markups are moot)
   if(o.postedPrice){// 'ladder': each offer is quoted at a fresh random price from $2-$2,000/h, set before anyone reports anything
-   const p=o.postedPrice==='ladder'?2*Math.exp(Math.log(1000)*rw()):o.postedPrice;
-   return A.w<p&&B.w*fA>p*fB?p*fB:0}
+   // (up to ladderTries offers per pair, each at a fresh price, so a bad draw does not end a job's walk up the line)
+   for(let k=0;k<(o.postedPrice==='ladder'?o.ladderTries:1);k++){const p=o.postedPrice==='ladder'?2*Math.exp(Math.log(1000)*rw()):o.postedPrice;
+    if(A.w<p&&B.w*fA>p*fB)return p*fB}
+   return 0}
   const gain=B.w*fA*(1-mk(B)),loss=A.w*fB*(1+mk(A));
   return gain>loss*(1+o.tradeMargin)?(gain+loss)/2:0}
  function swapAt(i){const A=queue[i],B=queue[i+1];
   if(A.cls==='serving'&&B.cls==='serving')return false;
   if(A.yielded+fp(B)>o.maxYieldH)return false;
   const price=wants(A,B);if(!price)return false;
-  queue[i]=B;queue[i+1]=A;A.yielded+=fp(B);A.cash+=price;B.cash-=price;
+  queue[i]=B;queue[i+1]=A;A.yielded+=fp(B);B.bought+=fp(A);A.cash+=price;B.cash-=price;
   if(A.counted){S.paid+=price;S.swaps++}return true}
  function trade(newJob){
   if(newJob){// a new reservation walks up the line, buying each place it values more than the holder

@@ -9,7 +9,7 @@ berth windows, and node failures, power caps and demand surges play the canal's 
   (Hu et al., SC '21; [HeliosData](https://github.com/S-Lab-System-Group/HeliosData), CC BY 4.0), built by
   `tools/helios_extract.py`. `data/trace-stats.json`: summary statistics for all four Helios clusters.
 - `tools/fit.js`: checks the status quo against the trace's queueing delays (fit.json).
-- `tools/experiments.js` -> `results.json`; `tools/learn.js` -> `learn.json` (learning bidders);
+- `tools/experiments.js` -> `results.json` (groups can run in parallel and be joined with `tools/merge.js`); `tools/learn.js` -> `learn.json` (learning bidders);
   `tools/check-cluster.js uranus` -> `check-uranus.json` (needs `helios_extract.py` run locally for uranus.json).
 - `tools/run.js [mech] [scenario] [seed]`: one run.
 
