@@ -13,4 +13,18 @@ berth windows, and node failures, power caps and demand surges play the canal's 
   `tools/check-cluster.js uranus` -> `check-uranus.json` (needs `helios_extract.py` run locally for uranus.json).
 - `tools/run.js [mech] [scenario] [seed]`: one run.
 
+## Google's Quota Marketplace (`mech: 'qm'`)
+
+A version of the credit market in Sivan et al., "Quota Marketplace" (OSDI '26, [arXiv 2607.09802](https://arxiv.org/abs/2607.09802)),
+on one pool and one chip type. Each minute every team bids credits, `min(demand, bid / price)` GPUs are granted at the lowest
+price that fits the pool, bids must be affordable for 120 minutes, and teams pay for GPUs they occupy. Three relatives share
+its scheduler and differ only in the entitlement: `static` (fixed quotas plus opportunistic use of idle GPUs), `share`
+(spare quota re-divided by team weight, no money) and `global` (one queue by true value, a benchmark).
+
+- `strat: {team: {shade, phantom}}` makes teams strategic: `shade` multiplies their limit prices, `phantom` adds demand for
+  jobs that never run, as a multiple of quota. `qm: {charge: 'alloc'}` charges for quota granted instead of GPUs used.
+- `tools/qm.js <load|deviate|learn|learn2|robust>` -> `qm/<part>.json` (3-10 minutes each on 4 cores).
+- Not in the paper, so assumed: income leverage of 10, a balance target of 24 h of income, how bidders pace spending, free
+  opportunistic use of idle GPUs, and teams running their own most valuable jobs first. See `QM` in engine.js.
+
 Waiting costs, cloud-burst costs and the scarcity shocks are assumptions (see `VALUE` and `defaults()` in engine.js).
