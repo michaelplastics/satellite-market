@@ -27,4 +27,15 @@ its scheduler and differ only in the entitlement: `static` (fixed quotas plus op
 - Not in the paper, so assumed: income leverage of 10, a balance target of 24 h of income, how bidders pace spending, free
   opportunistic use of idle GPUs, and teams running their own most valuable jobs first. See `QM` in engine.js.
 
+## When prices pay: theory and checks on the waiting costs
+
+- `tools/when.js <load|budget|spread|values|misjudge>` -> `theory/<part>.json`: fair share (`share`), the market (`qm`), the market
+  with credits so plentiful no budget binds (`free`) and the cμ rule (`cmu`, mech `global`: most waiting cost per GPU-hour of
+  work left goes first). Every row lists 20 runs: 5 separate 28-day windows x 4 seeds. Treat the 5 windows, not the 20 runs,
+  as the sample.
+- `tools/theory.js` -> `theory/fluid.json`: predicts the backlog from the trace with no scheduler, treating jobs as a fluid.
+  `eff` (fitted: 0.9) is the share of GPUs that packing and restarts leave usable. It predicts how much work waits, not dollars.
+- Engine options for these: `value` (overrides of `VALUE`), `urgencySpread`, `urgencyTeamSd` (true costs) and `misjudge`
+  (teams act on wrong costs, `wb`, while results are scored on the true ones, `w`).
+
 Waiting costs, cloud-burst costs and the scarcity shocks are assumptions (see `VALUE` and `defaults()` in engine.js).
