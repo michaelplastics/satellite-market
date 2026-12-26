@@ -65,6 +65,7 @@ function defaults(){return{preset:'venus',scenario:'normal',mech:'quota',seed:1,
  spotDiscount:0.6,// a job blocked this long stops jobs behind it from jumping ahead; spot price discount
  tradeEvery:10,ladderTries:20,tradeMargin:0.02,maxYieldH:Infinity,postedPrice:0,markups:null,notReady:0,expiry:true,holdMin:30,
  trace:null,records:false,
+ value:null,urgencyTeamSd:0,urgencySpread:1,misjudge:null,// what-ifs on the waiting costs, see below
  qm:null,strat:null,teamOrder:'value',cloudRule:'forecast'}}// qm: overrides of QM; strat: {team:{shade,phantom}}; cloudRule 'patience': leave once waiting has cost as much as leaving, 'never': no cloud
 
 function run(opt){
@@ -82,14 +83,15 @@ function run(opt){
  const M0=d0*1440,MEND=(d0+total)*1440,mFrom=(d0+o.warm)*1440,mTo=(d0+o.warm+o.days)*1440;
  const capMul=(SC.capMul||1)*o.usable;
  // ---- jobs
+ const VAL={};for(const k in VALUE)VAL[k]=Object.assign({},VALUE[k],(o.value||{})[k]);// value: overrides of VALUE by class
  const jobs=[];let id=0;
  for(const j of T.jobs){if(j[0]<M0)continue;if(j[0]>=MEND)break;jobs.push(mkJob(j[0]-M0,j[1],j[2],j[3]))}
  function mkJob(sub,g,dur,vc,serving){
   const jb={id:id++,sub,g,dur,vc,est:dur*Math.exp(o.estSd*gauss(rw)-o.estSd*o.estSd/2),done:-1,start:-1,work:0,state:'new',cash:0,yielded:0,lostGpuMin:0,
    counted:sub+M0>=mFrom&&sub+M0<mTo};
-  if(serving){jb.cls='serving';jb.w=VALUE.serving.perGpu*g*Math.exp(VALUE.serving.sd*gauss(rw))}
-  else if(dur<=30&&g<=NODE){jb.cls='interactive';jb.w=VALUE.interactive.perJob*Math.exp(VALUE.interactive.sd*gauss(rw)-0.18)}
-  else{const V=VALUE.training;jb.cls='training';jb.w=V.perGpu*g*V.kappa*Math.exp(V.sd*gauss(rw)-V.sd*V.sd/2)*(rw()<V.deadlineP?V.deadlineMul:1)}
+  if(serving){jb.cls='serving';jb.w=VAL.serving.perGpu*g*Math.exp(VAL.serving.sd*gauss(rw))}
+  else if(dur<=30&&g<=NODE){jb.cls='interactive';jb.w=VAL.interactive.perJob*Math.exp(VAL.interactive.sd*gauss(rw)-0.18)}
+  else{const V=VAL.training;jb.cls='training';jb.w=V.perGpu*g*V.kappa*Math.exp(V.sd*gauss(rw)-V.sd*V.sd/2)*(rw()<V.deadlineP?V.deadlineMul:1)}
   if(o.markups&&o.markups[jb.cls]){const pol=o.markups[jb.cls],u=rw();let a=0,k=0;for(;k<pol.p.length-1;k++){a+=pol.p[k];if(u<a)break}jb.mk=pol.grid[k];jb.mkI=k}
   const gh=g*dur/60;
   jb.divCost=gh*o.cloudPremium+o.cloudSetup+jb.w*o.cloudDelayH;
@@ -103,12 +105,29 @@ function run(opt){
   for(let k=0;k<n;k++){let t;do{t=rs()*(MEND-M0)}while(rs()>0.55+0.45*Math.sin(2*Math.PI*((t/60)%24-8)/24));
    jobs.push(mkJob(Math.floor(t),1+Math.floor(rs()*4),120+Math.floor(rs()*600),-1,true))}
   jobs.sort((a,b)=>a.sub-b.sub);jobs.forEach((j,i)=>j.id=i);capScale=1/(1-P.servingShare)}
+ // ---- what-ifs on the waiting costs. jb.w is the true cost; jb.wb is what the owner believes (or claims) and acts on.
+ // urgencyTeamSd: some teams' work is truly more urgent (one lognormal factor per team, mean kept);
+ // urgencySpread: raises each job's waiting cost per GPU-hour to this power, total waiting cost kept (0 = all alike);
+ // misjudge {job, team, cls}: errors in the belief: lognormal per job, lognormal per team, and a fixed factor by class
+ const redo=jb=>{jb.divCost=jb.g*jb.dur/60*o.cloudPremium+o.cloudSetup+jb.w*o.cloudDelayH};
+ if(o.urgencyTeamSd||o.urgencySpread!==1){let a=0,b=0;
+  for(const jb of jobs)a+=jb.w;
+  for(const jb of jobs){const gh=jb.g*jb.dur/60;
+   if(o.urgencyTeamSd)jb.w*=Math.exp(o.urgencyTeamSd*gauss(rng(o.seed*3571+jb.vc*101+7)));
+   jb.w=gh*Math.pow(jb.w/gh,o.urgencySpread);b+=jb.w}
+  for(const jb of jobs){jb.w*=a/b;redo(jb)}}
+ const mj=o.misjudge||{},rm=rng(o.seed*8887+13);
+ for(const jb of jobs){let k=1;if(mj.job)k*=Math.exp(mj.job*gauss(rm)-mj.job*mj.job/2);
+  if(mj.team)k*=Math.exp(mj.team*gauss(rng(o.seed*4337+jb.vc*89+3)));
+  if(mj.cls&&mj.cls[jb.cls])k*=mj.cls[jb.cls];
+  jb.wb=jb.w*k;jb.divSeen=jb.divCost+(jb.wb-jb.w)*o.cloudDelayH}
  // ---- nodes and capacity
  const capAt=m=>{const d=Math.min(T.days-1,Math.floor((m+M0)/1440));let c=T.cap[d]*capScale*capMul;
   const sh=SC.shock;if(sh&&m>=(o.warm+sh.from)*1440&&m<(o.warm+sh.from+sh.days)*1440)c*=sh.frac;return Math.floor(c/NODE)};
  const maxNodes=Math.ceil(Math.max(...T.cap)*capScale/NODE)+1;
  const nodes=[];for(let i=0;i<maxNodes;i++)nodes.push({i,free:NODE,on:false,fail:false,jobs:new Set()});
  const quotaAt=(vc,m)=>{if(vc<0)return Infinity;const d=Math.min(T.days-1,Math.floor((m+M0)/1440));return T.quota[vc][d]*capMul*(capAt(m)*NODE/(T.cap[d]*capScale*capMul||1))};
+ if(o.jobsOnly)return{jobs,startDay:d0,from:mFrom-M0,to:mTo-M0,end:MEND-M0,capAt:m=>capAt(m)*NODE,quotaAt,teams:T.quota.length};// inputs only, for tools/theory.js
  const vcUse=new Map();
  // ---- event queue (binary heap on time)
  const H=[];const push=(t,k,x,tok)=>{H.push({t,k,x,tok});let i=H.length-1;while(i>0){const p=(i-1)>>1;if(H[p].t<=H[i].t)break;[H[p],H[i]]=[H[i],H[p]];i=p}};
@@ -201,8 +220,8 @@ function run(opt){
  function waitCostRate(jb,planned){return jb.w*(hasInfo&&jb.cls==='interactive'&&planned>o.attnMinH*60?1-o.attention:1)}
  function reconsider(){
   if(o.cloudRule==='never')return;
-  if(o.cloudRule==='patience'){for(const jb of [...queue])if(jb.cls!=='serving'&&(fam||!jb.requeued)&&jb.w*(now-jb.sub)/60>jb.divCost)divert(jb);return}
-  if(fam){for(const jb of [...queue])if(jb.cls!=='serving'&&jb.w*famWait(jb)/60>jb.divCost)divert(jb);return}// preempted jobs may leave too
+  if(o.cloudRule==='patience'){for(const jb of [...queue])if(jb.cls!=='serving'&&(fam||!jb.requeued)&&jb.wb*(now-jb.sub)/60>jb.divSeen)divert(jb);return}
+  if(fam){for(const jb of [...queue])if(jb.cls!=='serving'&&jb.wb*famWait(jb)/60>jb.divSeen)divert(jb);return}// preempted jobs may leave too
   const pl=plan();planCache=pl;planAt=now;
   for(const jb of [...queue]){if(jb.cls==='serving'||jb.requeued)continue;
    let wait=mech==='quota'?vcWait(jb):pl.get(jb);
@@ -214,11 +233,11 @@ function run(opt){
  // delayed by the behind job's footprint and the one behind gains the ahead job's footprint (c-mu rule).
  // ---- the entitlement family (static, share, qm, global). Every cycle each team is granted x GPUs and fills them
  // with its own best jobs; running jobs beyond that keep going only as opportunistic work (spot), evicted on demand.
- const teams=new Map(),F={n:0,scarce:0,p:0,used:0,opp:0,cap:0,defrag:0,price:0,posted:1,postedAt:-1e9},rp=rng(o.seed*6151+11);
+ const teams=new Map(),F={n:0,scarce:0,p:0,used:0,opp:0,cap:0,defrag:0,price:0,backlog:0,waitRate:0,posted:1,postedAt:-1e9},rp=rng(o.seed*6151+11);
  const strat=vc=>(o.strat&&(o.strat[vc]||o.strat.all))||{};
  function team(vc){let t=teams.get(vc);if(!t){t={vc,bal:null,mu:1,x:0,jobs:[],d:0,rate:0,inc:0,st:strat(vc)};teams.set(vc,t)}return t}
  // value of running a job now, per GPU-hour of work left ($ of waiting avoided per hour, per GPU-hour)
- const density=jb=>o.teamOrder==='fcfs'?1e6/(1+jb.sub):jb.w/(jb.g*Math.max(jb.est-jb.work-(jb.state==='run'?now-jb.runFrom:0),0.1*jb.est,5)/60);
+ const density=jb=>o.teamOrder==='fcfs'?1e6/(1+jb.sub):jb.wb/(jb.g*Math.max(jb.est-jb.work-(jb.state==='run'?now-jb.runFrom:0),0.1*jb.est,5)/60);
  if(fam)for(const jb of jobs)jb.guess=Math.exp(o.noInfoSd*gauss(rng(o.seed*99991+jb.id*7+3))-o.noInfoSd*o.noInfoSd/2);
  function famCycle(){
   const cap=nodes.reduce((s,n)=>s+(n.on&&!n.fail?NODE:0),0),dt=q.cycleMin;
@@ -260,7 +279,8 @@ function run(opt){
   // teams fill their grant with their own jobs, best first (phantom demand never uses its share)
   if(!(mech==='global'&&scarce))for(const t of teams.values()){let left=t.x+1e-6;for(const jb of t.jobs){jb.ent=jb.g<=left;if(jb.ent)left-=jb.g}}
   for(const jb of running)jb.spot=!jb.ent;
-  if(now+M0>=mFrom&&now+M0<mTo){F.n++;F.used+=used;F.opp+=opp;F.cap+=cap;if(scarce){F.scarce++;F.p+=F.price}}}
+  if(now+M0>=mFrom&&now+M0<mTo){F.n++;F.used+=used;F.opp+=opp;F.cap+=cap;if(scarce){F.scarce++;F.p+=F.price}
+   for(const jb of queue){F.backlog+=jb.g*(jb.dur-jb.work)/60;F.waitRate+=jb.w}}}
  function famStart(){
   if(!queue.length)return;
   // room left in each grant since the cycle (an arrival can use quota its team already holds)
@@ -329,7 +349,7 @@ function run(opt){
  while(H.length){const e=pop();now=e.t;if(now>=MEND-M0)break;
   if(e.k==='arr'){const jb=e.x;jb.state='wait';
    if(mech==='spot')jb.spot=chooseSpot(jb);
-   if(fam){if(jb.cls!=='serving'&&o.cloudRule==='forecast'&&!canPlace(jb,false)&&jb.w*famWait(jb)/60>jb.divCost){jb.state='div';jb.divAt=now;continue}
+   if(fam){if(jb.cls!=='serving'&&o.cloudRule==='forecast'&&!canPlace(jb,false)&&jb.wb*famWait(jb)/60>jb.divSeen){jb.state='div';jb.divAt=now;continue}
     queue.push(jb);famStart();continue}
    if(jb.cls!=='serving'&&o.cloudRule==='forecast'){// decide at once whether to burst to the cloud
     let wait=mech==='quota'?vcWait(jb):mech==='spot'&&jb.spot?(S.spotSlow.n?S.spotSlow.s/S.spotSlow.n:0.3)*jb.est:mech==='priority'||mech==='spot'?null:slotFor(jb);
@@ -357,7 +377,7 @@ function run(opt){
   else if(e.k==='trade'){trade();schedule()}
  }
  // ---- results: social cost per job = waiting + rework + cloud burst; payments are transfers
- const byCls={},byTeam={},delays=[];let n=0,nDiv=0,waitC=0,reworkC=0,divC=0,cash=0,unfinished=0;
+ const byCls={},byTeam={},delays=[];const curved={0.5:0,1.5:0};let n=0,nDiv=0,waitC=0,reworkC=0,divC=0,cash=0,unfinished=0;
  for(const jb of jobs){if(!jb.counted)continue;n++;
   const B=byCls[jb.cls]||(byCls[jb.cls]={label:VALUE[jb.cls].label,n:0,div:0,cost:0,net:0,delayMin:0,served:0,cash:0});B.n++;
   const rework=jb.lostGpuMin/60*o.gpuCost;let c;
@@ -365,6 +385,7 @@ function run(opt){
   else if(jb.state!=='done'){unfinished++;const d=Math.max(0,now-jb.sub-jb.work);c=jb.w*d/60+jb.divCost+rework;waitC+=jb.w*d/60;divC+=jb.divCost}
   else{const d=Math.max(0,jb.done-jb.sub-jb.dur),planned=jb.start-jb.sub;const rate=waitCostRate(jb,planned);
    c=(rate*Math.min(d,planned)+jb.w*Math.max(0,d-planned))/60+rework;waitC+=c-rework;delays.push(d);B.delayMin+=d;B.served++}
+  {const h=Math.max(0,(jb.state==='done'?jb.done-jb.sub-jb.dur:(jb.state==='div'?jb.divAt:now)-jb.sub)/60),x=(jb.state==='done'?0:jb.divCost)+rework;for(const p in curved)curved[p]+=jb.w*Math.pow(h,+p)+x}
   reworkC+=rework;B.cost+=c;{const t=byTeam[jb.vc]||(byTeam[jb.vc]={n:0,cost:0,gpuH:0});t.n++;t.cost+=c;t.gpuH+=jb.g*jb.dur/60}
   B.net+=c-jb.cash;B.cash+=jb.cash;cash+=jb.cash}
  delays.sort((a,b)=>a-b);const qt=p=>delays.length?delays[Math.min(delays.length-1,Math.floor(p*delays.length))]:0;
@@ -372,10 +393,11 @@ function run(opt){
  return{opt:Object.assign({},o,{trace:undefined}),preset:P.label,scenario:SC.label,mech:MECHS[mech],startDay:d0,jobs:n,diverted:nDiv,unfinished,
   meanDelayMin:delays.reduce((s,x)=>s+x,0)/Math.max(1,delays.length),fracWait:delays.filter(x=>x>0.5).length/Math.max(1,delays.length),
   delayQ:{p50:qt(.5),p90:qt(.9),p95:qt(.95),p99:qt(.99)},
-  costPerJob:{wait:waitC/n,rework:reworkC/n,cloud:divC/n,total:(waitC+reworkC+divC)/n},
+  costPerJob:{wait:waitC/n,rework:reworkC/n,cloud:divC/n,total:(waitC+reworkC+divC)/n,curved:{0.5:curved[0.5]/n,1.5:curved[1.5]/n}},// curved: the same schedule if waiting h hours really cost w*h^p
   preempt:S.preempt,fails:S.fails,swaps:S.swaps,paidPerJob:S.paid/n,lapsed:S.lapsed,
   byCls:Object.fromEntries(Object.entries(byCls).map(([k,B])=>[k,{label:B.label,n:B.n,divertedPct:100*B.div/B.n,meanDelayMin:B.served?B.delayMin/B.served:0,costPerJob:B.cost/B.n,netPerJob:B.net/B.n,cashPerJob:B.cash/B.n}])),
-  series,recs,byTeam,market:fam?{cycles:F.n,scarcePct:100*F.scarce/F.n,meanPrice:F.p/Math.max(1,F.scarce),occupancy:F.used/F.cap,oppShare:F.opp/Math.max(1,F.used),defrag:F.defrag}:null}
+  series,recs,byTeam,market:fam?{cycles:F.n,scarcePct:100*F.scarce/F.n,meanPrice:F.p/Math.max(1,F.scarce),occupancy:F.used/F.cap,oppShare:F.opp/Math.max(1,F.used),defrag:F.defrag,
+   backlogGpuH:F.backlog/F.n,waitRate:F.waitRate/F.n}:null}// mean GPU-hours of work waiting, and the $ per hour it costs
 }
 return{run,QM,PRESETS,SCENARIOS,MECHS,VALUE,defaults}
 })();
